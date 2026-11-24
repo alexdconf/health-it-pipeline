@@ -9,7 +9,7 @@ Build an end-to-end **HL7 FHIR R4 to OMOP CDM v5.4** clinical data pipeline usin
 
 ```mermaid
 flowchart LR
-    subgraph Part1["Part 1: Synthetic Data & OHDSI Assessment"]
+    subgraph Phase1["Phase 1: Synthetic Data & OHDSI Assessment"]
         SYN["Synthea (Java 17)<br/>Dual Export"]
         NDJSON["FHIR R4 Bulk NDJSON<br/>data/synthea/fhir/"]
         CSV["Synthea Native CSVs<br/>data/synthea/csv/"]
@@ -23,7 +23,7 @@ flowchart LR
         CSV --> WR --> SR --> RIAH --> SPEC
     end
 
-    subgraph Part2["Part 2: Infrastructure & Local Validation (Terraform + Docker Compose)"]
+    subgraph Phase2["Phase 2: Infrastructure & Local Validation (Terraform + Docker Compose)"]
         HL["AWS HealthLake<br/>(Local: HAPI FHIR)"]
         S3["Amazon S3 & IAM<br/>(Local: LocalStack Community)"]
         GLUE["AWS Glue PySpark<br/>(Local: Glue Container)"]
@@ -45,19 +45,19 @@ flowchart LR
 
 ---
 
-## Plan Parts
+## Plan Phases
 
-| Part | Document | Scope | Status |
+| Phase | Document | Scope | Status |
 | :--- | :--- | :--- | :--- |
-| **Part 1 (Phase I)** | [PLAN_PART_1.md](./PLAN_PART_1.md) | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk | **Planned (Current)** |
-| **Part 2 (Phase II)** | *(Upcoming — `PLAN_PART_2.md`)* | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR, Glue PySpark, PostgreSQL 16), and infrastructure validation gates (`validate_infra.sh`) | **Outlined Below** |
-| **Part 3+** | *(TBD — `PLAN_PART_3.md`, ...)* | HealthLake/HAPI FHIR ingestion, AWS Glue PySpark FHIR R4 -> OMOP CDM v5.4 ETL + Athena vocabularies, Aurora PostgreSQL loading, and OHDSI DataQualityDashboard / Achilles validation | *Not Yet Outlined* |
+| **Phase 1** | [PLAN_PHASE_1.md](./PLAN_PHASE_1.md) | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk | **Planned (Current)** |
+| **Phase 2** | *(Upcoming — `PLAN_PHASE_2.md`)* | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR, Glue PySpark, PostgreSQL 16), and infrastructure validation gates (`validate_infra.sh`) | **Outlined Below** |
+| **Phase 3+** | *(TBD — `PLAN_PHASE_3.md`, ...)* | HealthLake/HAPI FHIR ingestion, AWS Glue PySpark FHIR R4 -> OMOP CDM v5.4 ETL + Athena vocabularies, Aurora PostgreSQL loading, and OHDSI DataQualityDashboard / Achilles validation | *Not Yet Outlined* |
 
 ---
 
-## Part 2 (Phase II) Outline: Infrastructure & Local Validation Stack
+## Phase 2 Outline: Infrastructure & Local Validation Stack
 
-> *Detailed tasks will be broken out into `PLAN_PART_2.md` once Part 1 is complete.*
+> *Detailed tasks will be broken out into `PLAN_PHASE_2.md` once Phase 1 is complete.*
 
 1. **AWS Infrastructure as Code (`iac/`) with Terraform**
    - Organize modular Terraform definitions for the AWS target stack:

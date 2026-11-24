@@ -1,4 +1,4 @@
-# Health IT Pipeline — Plan Part 1 (Phase I): Synthetic Data & OHDSI Assessment
+# Health IT Pipeline — Phase 1: Synthetic Data & OHDSI Assessment
 
 > **Parent Index**: [PLAN.md](./PLAN.md)
 
@@ -11,7 +11,7 @@
 
 ---
 
-## Target Repository Layout (Phase I)
+## Target Repository Layout (Phase 1)
 
 ```text
 health-it-pipeline/
@@ -45,7 +45,7 @@ health-it-pipeline/
 
 ## Step 1.0: Environment Preflight (`setup.sh`)
 
-Create an executable `setup.sh` at the repository root so any contributor can validate prerequisites before running Phase I.
+Create an executable `setup.sh` at the repository root so any contributor can validate prerequisites before running Phase 1.
 
 **Tasks:**
 - [ ] Verify **Java 17** (`java -version`) is installed and active on `PATH` (Eclipse Temurin 17 LTS recommended via SDKMAN; optionally include `.sdkmanrc` in the repo root). Fail fast with actionable SDKMAN install instructions if Java is missing or not major version 17.
@@ -156,9 +156,9 @@ Use OHDSI **Rabbit-in-a-Hat** to design the formal source-to-OMOP CDM v5.4 ETL s
 
 ---
 
-## Phase I Exit Criteria & Verification Gates
+## Phase 1 Exit Criteria & Verification Gates
 
-Before transitioning to Part 2 (LocalStack/Docker infrastructure & HealthLake/HAPI FHIR ingestion), verify all items below:
+Before transitioning to Phase 2 (LocalStack/Docker infrastructure & HealthLake/HAPI FHIR ingestion), verify all items below:
 
 - [ ] `./setup.sh` exits `0` cleanly on macOS with Java 17 (Temurin) and `uv`/Python configured.
 - [ ] `./scripts/generate_synthea.sh` reproduces both `data/synthea/fhir/*.ndjson` and `data/synthea/csv/*.csv` deterministically.
