@@ -52,7 +52,8 @@ flowchart LR
 | **Phase 1** | [PLAN_PHASE_1.md](./PLAN_PHASE_1.md) | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk | **Planned (Current)** |
 | **Phase 2** | *(Upcoming — `PLAN_PHASE_2.md`)* | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR, Glue PySpark, PostgreSQL 16), and infrastructure validation gates (`validate_infra.sh`) | **Outlined Below** |
 | **Phase 3** | *(Upcoming — `PLAN_PHASE_3.md`)* | HealthLake / HAPI FHIR ingestion & S3 export, PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with Athena vocabularies), and Aurora / PostgreSQL 16 loading | **Outlined Below** |
-| **Phase 4+** | *(TBD — `PLAN_PHASE_4.md`, ...)* | End-to-end orchestration (Step Functions), OHDSI DataQualityDashboard / Achilles validation, and CI/CD hardening | *Not Yet Outlined* |
+| **Phase 4** | *(Upcoming — `PLAN_PHASE_4.md`)* | AWS Step Functions + EventBridge orchestration (`iac/` updates) with pre-export FHIR and post-load OMOP validation gates tested locally in LocalStack | **Outlined Below** |
+| **Phase 5+** | *(TBD — `PLAN_PHASE_5.md`, ...)* | OHDSI DataQualityDashboard (DQD) & Achilles analytics | *Not Yet Outlined* |
 
 ---
 
@@ -103,3 +104,32 @@ flowchart LR
 3. **Target Warehouse Loading (Amazon Aurora PostgreSQL / Local PostgreSQL 16)**
    - Load transformed OMOP CDM v5.4 DataFrames from PySpark into **Amazon Aurora PostgreSQL** (locally **PostgreSQL 16**) via JDBC/bulk load in referential-integrity order (`location`/`care_site`/`provider` -> `person`/`death`/`observation_period` -> `visit_occurrence` -> clinical event tables).
    - Ensure idempotent load behavior and run automated post-load row-count, schema, and foreign-key integrity checks.
+
+---
+
+## Phase 4 Outline: Pipeline Orchestration & Non-DQD Validation Gates
+
+> *Detailed tasks will be broken out into `PLAN_PHASE_4.md` once Phase 3 is complete.*
+
+1. **AWS Step Functions Orchestration & Terraform Updates (`iac/`)**
+   - Update Terraform modules in `iac/` to define an **AWS Step Functions** state machine (Amazon States Language / ASL JSON), an **EventBridge** trigger (schedule or S3 event), and least-privilege IAM execution roles.
+   - Connect the Phase 3 stages into a single orchestrated workflow with explicit retries, timeouts, and error-catching states:
+     1. Run a **pre-export FHIR validation gate** against HealthLake / local HAPI FHIR (fail fast before export/compute).
+     2. Trigger & poll FHIR R4 bulk export (HealthLake / local HAPI FHIR -> S3) and verify non-empty S3 NDJSON output.
+     3. Run the PySpark FHIR R4 -> OMOP CDM v5.4 ETL and Aurora/PostgreSQL load.
+     4. Execute **post-load OMOP validation gates** before marking the run `SUCCEEDED` (routing failures to a dedicated failure state).
+   - Validate IaC changes with `./validate_infra.sh iac` and verify state-machine transitions (happy path + retry/failure paths) locally in **LocalStack Community**.
+
+2. **Non-DQD Validation Gates (`src/` + `tests/`)**
+   - **Pre-Export FHIR Gate** (against HealthLake / local HAPI FHIR):
+     - Server readiness & version check via `GET /metadata` (`CapabilityStatement`, FHIR R4).
+     - Non-zero resource count assertions via `GET /<ResourceType>?_summary=count` (`Patient`, `Encounter`, `Condition`, `Observation`, etc.).
+     - Optional sample resource conformance check (e.g., HAPI FHIR `$validate` or required-field checks) prior to starting bulk export.
+   - **Post-Load OMOP Gate** (against Aurora PostgreSQL / local PostgreSQL 16):
+     - **Reconciliation & Completeness**: Source patient/encounter/clinical record counts match target OMOP `person`, `visit_occurrence`, and clinical event tables within expected bounds.
+     - **Referential & Schema Integrity**: Zero orphan foreign keys (`person_id`, `visit_occurrence_id`, `provider_id`, `care_site_id`), required OMOP CDM v5.4 non-null columns populated, and valid temporal bounds (`start_date <= end_date`, events within `observation_period`).
+     - **Vocabulary Mapping Coverage**: Measure unmapped concept rates (`concept_id = 0`) per clinical domain against configurable thresholds while confirming `*_source_value` preservation.
+     - **Idempotency**: Re-running the orchestrated workflow on the same input produces identical row counts with no duplicate records.
+
+3. **End-to-End Local Run Verification**
+   - Execute the complete orchestrated pipeline locally using `docker-compose.yaml` + LocalStack Step Functions and verify both `./validate_code.sh` and `./validate_infra.sh iac` pass.
