@@ -28,10 +28,10 @@ flowchart LR
         S3["Amazon S3 & IAM<br/>(Local: LocalStack Community)"]
         GLUE["AWS Glue PySpark<br/>(Local: Glue Container)"]
         AURORA["Amazon Aurora PostgreSQL<br/>OMOP CDM v5.4<br/>(Local: PostgreSQL 16)"]
-
-        NDJSON -.-> HL -.-> S3 -.-> GLUE -.-> AURORA
-        SPEC -.-> GLUE
     end
+
+    NDJSON -->|"Phase 3: Ingest & Export"| HL --> S3 -->|"Phase 3: PySpark ETL"| GLUE -->|"Phase 3: Load"| AURORA
+    SPEC -.-> GLUE
 ```
 
 ---
@@ -51,7 +51,8 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | [PLAN_PHASE_1.md](./PLAN_PHASE_1.md) | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk | **Planned (Current)** |
 | **Phase 2** | *(Upcoming — `PLAN_PHASE_2.md`)* | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR, Glue PySpark, PostgreSQL 16), and infrastructure validation gates (`validate_infra.sh`) | **Outlined Below** |
-| **Phase 3+** | *(TBD — `PLAN_PHASE_3.md`, ...)* | HealthLake/HAPI FHIR ingestion, AWS Glue PySpark FHIR R4 -> OMOP CDM v5.4 ETL + Athena vocabularies, Aurora PostgreSQL loading, and OHDSI DataQualityDashboard / Achilles validation | *Not Yet Outlined* |
+| **Phase 3** | *(Upcoming — `PLAN_PHASE_3.md`)* | HealthLake / HAPI FHIR ingestion & S3 export, PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with Athena vocabularies), and Aurora / PostgreSQL 16 loading | **Outlined Below** |
+| **Phase 4+** | *(TBD — `PLAN_PHASE_4.md`, ...)* | End-to-end orchestration (Step Functions), OHDSI DataQualityDashboard / Achilles validation, and CI/CD hardening | *Not Yet Outlined* |
 
 ---
 
@@ -80,3 +81,25 @@ flowchart LR
    - Reconcile `validate_infra.sh` directory defaults (`iac/` vs. `infra/`) and verify both stages:
      - **Stage 1 (Static & Security Analysis)**: `terraform fmt -check`, `terraform validate`, `tflint`, and `checkov`.
      - **Stage 2 (LocalStack & Container Integration Tests)**: `*.tftest.hcl` executed against LocalStack (`lstk tf test`) plus `docker compose` stack smoke tests confirming HAPI FHIR, LocalStack, Glue container, and PostgreSQL 16 are healthy and reachable.
+
+---
+
+## Phase 3 Outline: FHIR Ingestion, PySpark OMOP Mapping & Aurora Loading
+
+> *Detailed tasks will be broken out into `PLAN_PHASE_3.md` once Phase 2 is complete.*
+
+1. **FHIR R4 Ingestion & Bulk Export (HealthLake / Local HAPI FHIR -> S3)**
+   - Ingest Synthea FHIR R4 data into the clinical store (**AWS HealthLake** via `StartFHIRImportJob` in AWS; **HAPI FHIR** container locally).
+   - Export FHIR R4 Bulk NDJSON to S3 (**AWS HealthLake** `StartFHIRExportJob` in AWS; **HAPI FHIR** `$export` / sync into **LocalStack S3** locally) so downstream PySpark jobs read from a single uniform S3 NDJSON contract in both environments.
+
+2. **PySpark FHIR R4 -> OMOP CDM v5.4 Transformation (`src/health_it_pipeline/`)**
+   - Implement modular PySpark ETL jobs (runnable in AWS Glue and locally in the `amazon/aws-glue-libs` container) driven by the Phase 1 Rabbit-in-a-Hat specification and `docs/ohdsi/fhir_r4_crosswalk.md`:
+     - Parse nested FHIR R4 NDJSON resources (`Patient`, `Encounter`, `Condition`, `Observation`, `MedicationRequest`, `Procedure`, `Immunization`, `AllergyIntolerance`, `Practitioner`, `Organization`, `Coverage`).
+     - Generate deterministic integer surrogate keys (`person_id`, `visit_occurrence_id`, `provider_id`, `care_site_id`, etc.) from FHIR UUIDs.
+     - Load OHDSI Athena vocabularies (SNOMED-CT, LOINC, RxNorm, CVX, ICD-10-CM) and map source codes to standard OMOP `concept_id`s via `"Maps to"` relationships (preserving unmapped codes with `concept_id = 0` and `*_source_value`).
+     - Derive `observation_period` from min/max clinical event dates per patient.
+   - Validate transformation logic with `pytest` unit/integration tests and `./validate_code.sh`.
+
+3. **Target Warehouse Loading (Amazon Aurora PostgreSQL / Local PostgreSQL 16)**
+   - Load transformed OMOP CDM v5.4 DataFrames from PySpark into **Amazon Aurora PostgreSQL** (locally **PostgreSQL 16**) via JDBC/bulk load in referential-integrity order (`location`/`care_site`/`provider` -> `person`/`death`/`observation_period` -> `visit_occurrence` -> clinical event tables).
+   - Ensure idempotent load behavior and run automated post-load row-count, schema, and foreign-key integrity checks.
