@@ -53,7 +53,8 @@ flowchart LR
 | **Phase 2** | *(Upcoming — `PLAN_PHASE_2.md`)* | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR, Glue PySpark, PostgreSQL 16), and infrastructure validation gates (`validate_infra.sh`) | **Outlined Below** |
 | **Phase 3** | *(Upcoming — `PLAN_PHASE_3.md`)* | HealthLake / HAPI FHIR ingestion & S3 export, PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with Athena vocabularies), and Aurora / PostgreSQL 16 loading | **Outlined Below** |
 | **Phase 4** | *(Upcoming — `PLAN_PHASE_4.md`)* | AWS Step Functions + EventBridge orchestration (`iac/` updates) with pre-export FHIR and post-load OMOP validation gates tested locally in LocalStack | **Outlined Below** |
-| **Phase 5+** | *(TBD — `PLAN_PHASE_5.md`, ...)* | OHDSI DataQualityDashboard (DQD) & Achilles analytics | *Not Yet Outlined* |
+| **Phase 5** | *(Upcoming — `PLAN_PHASE_5.md`)* | OHDSI DataQualityDashboard (DQD) conformance/plausibility checks and Achilles population characterization | **Outlined Below** |
+| **Phase 6** | *(Upcoming — `PLAN_PHASE_6.md`)* | HIPAA compliance & governance hardening in Terraform (`iac/`): AWS KMS, AWS Lake Formation, and AWS CloudTrail | **Outlined Below** |
 
 ---
 
@@ -133,3 +134,43 @@ flowchart LR
 
 3. **End-to-End Local Run Verification**
    - Execute the complete orchestrated pipeline locally using `docker-compose.yaml` + LocalStack Step Functions and verify both `./validate_code.sh` and `./validate_infra.sh iac` pass.
+
+---
+
+## Phase 5 Outline: OHDSI DataQualityDashboard (DQD) & Achilles Analytics
+
+> *Detailed tasks will be broken out into `PLAN_PHASE_5.md` once Phase 4 is complete.*
+
+1. **Containerized OHDSI R Runner (`docker-compose.yaml` / `scripts/`)**
+   - Add a reproducible Dockerized R runner (with `DatabaseConnector`, `DataQualityDashboard`, `Achilles`, and the PostgreSQL JDBC driver) capable of targeting the loaded OMOP CDM v5.4 database (local PostgreSQL 16 or Amazon Aurora PostgreSQL).
+   - Provision a dedicated `results` schema alongside the `cdm` schema for DQD and Achilles outputs.
+
+2. **OHDSI DataQualityDashboard (DQD)**
+   - Run the OMOP CDM v5.4 DQD check suite covering **Completeness**, **Conformance**, and **Plausibility** across all populated clinical tables.
+   - Export DQD JSON results and review check pass rates, feeding any genuine mapping defects back into the Phase 3 PySpark ETL.
+
+3. **OHDSI Achilles Characterization**
+   - Execute `Achilles::achilles()` to generate population-level descriptive statistics into `achilles_results` and `achilles_results_dist`.
+   - Verify Achilles completes without SQL errors and summarize key cohort characterization metrics.
+
+---
+
+## Phase 6 Outline: HIPAA Compliance & Governance Hardening
+
+> *Detailed tasks will be broken out into `PLAN_PHASE_6.md` once Phase 5 is complete.*
+
+1. **Encryption at Rest & in Transit with AWS KMS (`iac/`)**
+   - Provision Customer-Managed Keys (CMKs) with automatic annual key rotation and least-privilege key policies.
+   - Enforce KMS encryption across all data stores and logs: S3 buckets (raw FHIR landing, HealthLake export, Glue staging, audit logs), AWS HealthLake datastore, AWS Glue Security Configuration (S3, CloudWatch logs, job bookmarks), and Amazon Aurora PostgreSQL (cluster storage & backups).
+   - Enforce encryption in transit via S3 `aws:SecureTransport` deny policies and Aurora `rds.force_ssl = 1`.
+
+2. **Fine-Grained Data Lake Governance with AWS Lake Formation (`iac/`)**
+   - Register S3 data lake locations and Glue Data Catalog databases/tables under **AWS Lake Formation**.
+   - Revoke default `IAMAllowedPrincipals` super-permissions and configure least-privilege, tag-based (LF-TBAC) or column/row-level grants separating direct PHI identifiers from analytics/ETL roles.
+
+3. **Immutable Audit Trail with AWS CloudTrail (`iac/`)**
+   - Provision a multi-region **AWS CloudTrail** trail with log file integrity validation and KMS encryption delivering to a dedicated, locked-down S3 audit bucket (public-access blocked, versioning & retention/Object Lock configured).
+   - Enable S3 data events on PHI buckets and CloudWatch Logs streaming for auditability of all control-plane and data-plane access.
+
+4. **HIPAA IaC Security Verification (`validate_infra.sh`)**
+   - Validate KMS and CloudTrail Terraform definitions locally in LocalStack where supported, and validate AWS-only governance resources (Lake Formation, HealthLake KMS bindings, Aurora SSL/private networking) statically via `terraform validate`, `tflint`, and strict **Checkov** security/compliance checks with zero unmitigated high/critical findings.
