@@ -19,17 +19,14 @@ WHITERABBIT_DIR="${TOOLS_DIR}/WhiteRabbit"
 verify_sha256() {
   local file="$1"
   local expected="$2"
-  if [[ "$expected" == "PENDING" ]]; then
-    return 0
-  fi
   local actual
   if command -v shasum >/dev/null 2>&1; then
     actual="$(shasum -a 256 "$file" | awk '{print $1}')"
   elif command -v sha256sum >/dev/null 2>&1; then
     actual="$(sha256sum "$file" | awk '{print $1}')"
   else
-    echo "Warning: Neither shasum nor sha256sum found; skipping checksum verification for $file." >&2
-    return 0
+    echo "Error: Neither shasum nor sha256sum found; cannot verify checksum for $file." >&2
+    exit 1
   fi
   if [[ "$actual" != "$expected" ]]; then
     echo "Error: SHA-256 mismatch for $file" >&2

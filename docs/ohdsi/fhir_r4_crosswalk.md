@@ -110,18 +110,22 @@ This crosswalk links the **OHDSI Rabbit-in-a-Hat** source-to-OMOP CDM v5.4 mappi
 
 ---
 
-## 5. `medications.csv` & `immunizations.csv` -> `drug_exposure` (`MedicationRequest.ndjson`, `MedicationAdministration.ndjson`, `Immunization.ndjson`)
+## 5. `medications.csv` & `immunizations.csv` -> `drug_exposure` (`MedicationRequest.ndjson`, `Medication.ndjson`, `MedicationAdministration.ndjson`, `Immunization.ndjson`)
+
+> **Synthea Bulk FHIR Notes**:
+> - In `MedicationRequest.ndjson` (60,162 records), `43,348` records carry an inline `medicationCodeableConcept`, while **`16,814` (27.9%) use `medicationReference`** (`Medication/<uuid>`) pointing to `Medication.ndjson` (`$.code.coding[0]`). Phase 3 PySpark ETL must resolve both forms so 27.9% of prescriptions are not dropped.
+> - `0` of `60,162` `MedicationRequest` records contain `dispenseRequest` in Synthea v4.0.0 bulk FHIR output; therefore `refills` is `NULL` and `drug_exposure_end_date` falls back to `$.authoredOn` (unless derived from another present field).
 
 | Synthea CSV Column | OMOP CDM v5.4 Column | FHIR R4 JSONPath | Transformation / Notes |
 | :--- | :--- | :--- | :--- |
 | *(Generated)* | `drug_exposure_id` | `$.id` | Deterministic integer surrogate key |
 | `PATIENT` | `person_id` | `MedicationRequest`/`MedicationAdministration`: `$.subject.reference`<br>`Immunization`: `$.patient.reference` | Strip `Patient/` -> `person_id` |
 | `ENCOUNTER` | `visit_occurrence_id` | `MedicationRequest`/`Immunization`: `$.encounter.reference`<br>`MedicationAdministration`: `$.context.reference` | Strip `Encounter/` -> `visit_occurrence_id` |
-| `CODE` | `drug_concept_id`, `drug_source_concept_id` | `MedicationRequest`/`MedicationAdministration`: `$.medicationCodeableConcept.coding[0]` (RxNorm)<br>`Immunization`: `$.vaccineCode.coding[0]` (CVX) | Map RxNorm / CVX -> standard OMOP Drug concept via `"Maps to"` |
+| `CODE` | `drug_concept_id`, `drug_source_concept_id` | `MedicationRequest`: `$.medicationCodeableConcept.coding[0]` with fallback via `$.medicationReference.reference` -> `Medication.ndjson` `$.code.coding[0]` (RxNorm)<br>`MedicationAdministration`: `$.medicationCodeableConcept.coding[0]` (RxNorm)<br>`Immunization`: `$.vaccineCode.coding[0]` (CVX) | Map RxNorm / CVX -> standard OMOP Drug concept via `"Maps to"` |
 | `CODE` | `drug_source_value` | Same `.code` as above | Raw RxNorm or CVX code |
 | `START` / `DATE` | `drug_exposure_start_date`, `drug_exposure_start_datetime` | `MedicationRequest`: `$.authoredOn`<br>`MedicationAdministration`: `$.effectiveDateTime`<br>`Immunization`: `$.occurrenceDateTime` | Parse ISO-8601 timestamp |
-| `STOP` | `drug_exposure_end_date`, `drug_exposure_end_datetime` | `MedicationRequest`: `$.authoredOn` + `$.dispenseRequest.expectedSupplyDuration.value` (fallback `$.authoredOn`)<br>`MedicationAdministration`: `$.effectiveDateTime`<br>`Immunization`: `$.occurrenceDateTime` | `NOT NULL` in OMOP CDM v5.4 |
-| `DISPENSES` | `refills` | `$.dispenseRequest.numberOfRepeatsAllowed` | Optional integer |
+| `STOP` | `drug_exposure_end_date`, `drug_exposure_end_datetime` | `MedicationRequest`: `$.authoredOn` (`dispenseRequest` is absent in Synthea v4.0.0 bulk FHIR)<br>`MedicationAdministration`: `$.effectiveDateTime`<br>`Immunization`: `$.occurrenceDateTime` | `NOT NULL` in OMOP CDM v5.4; falls back to start date when no end date is present |
+| `DISPENSES` | `refills` | `NULL` (`dispenseRequest` is absent in `0/60,162` Synthea v4.0.0 `MedicationRequest` records) | Nullable integer |
 | *(Constant)* | `drug_type_concept_id` | *(Constant)* | `32838` (EHR prescription) for `MedicationRequest`; `32818` (EHR administration) for `MedicationAdministration` & `Immunization` |
 
 ---

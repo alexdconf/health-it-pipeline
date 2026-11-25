@@ -32,7 +32,8 @@ cleanup() {
 trap cleanup EXIT
 
 # Resolve WORKING_FOLDER to an absolute path for WhiteRabbit CLI compatibility
-sed "s|^WORKING_FOLDER[[:space:]]*=.*|WORKING_FOLDER = ${CSV_DIR}|" "$INI_TEMPLATE" > "$TMP_INI"
+awk -v dir="$CSV_DIR" '/^WORKING_FOLDER[[:space:]]*=/ { print "WORKING_FOLDER = " dir; next } { print }' \
+  "$INI_TEMPLATE" > "$TMP_INI"
 
 echo "Running OHDSI WhiteRabbit CLI scan against ${CSV_DIR}..."
 "$WR_BIN" -ini "$TMP_INI"

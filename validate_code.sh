@@ -10,12 +10,8 @@ uv run pyright
 echo "=== 3. Bandit Security Scan ==="
 uv run bandit -r src/ -ll
 
-if command -v semgrep >/dev/null 2>&1; then
-  echo "=== 4. Semgrep Static Analysis ==="
-  semgrep --config p/python --error src/
-else
-  echo "=== 4. Semgrep Static Analysis (skipped: semgrep not installed) ==="
-fi
+echo "=== 4. Semgrep Static Analysis ==="
+uvx semgrep --config p/python --error src/
 
 echo "=== 5. Dependency Vulnerability Audit ==="
 uv run pip-audit

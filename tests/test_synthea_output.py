@@ -4,12 +4,14 @@ import csv
 import json
 from pathlib import Path
 
+import openpyxl
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SYNTHEA_DIR = REPO_ROOT / "data" / "synthea"
 FHIR_DIR = SYNTHEA_DIR / "fhir"
 CSV_DIR = SYNTHEA_DIR / "csv"
+SCAN_REPORT_PATH = REPO_ROOT / "docs" / "ohdsi" / "ScanReport.xlsx"
 
 REQUIRED_FHIR_RESOURCES = (
     "Patient",
@@ -115,3 +117,16 @@ def test_patient_count_matches_between_csv_and_fhir_ndjson() -> None:
         f"Patient count mismatch: patients.csv has {csv_patient_count}, "
         f"Patient NDJSON has {fhir_patient_count}"
     )
+
+
+def test_whiterabbit_scan_report_contains_expected_sheets() -> None:
+    assert SCAN_REPORT_PATH.is_file(), f"Missing WhiteRabbit ScanReport: {SCAN_REPORT_PATH}"
+    wb = openpyxl.load_workbook(SCAN_REPORT_PATH, read_only=True, data_only=True)
+    try:
+        sheets = set(wb.sheetnames)
+    finally:
+        wb.close()
+
+    expected_sheets = {"Field Overview", "Table Overview", *REQUIRED_CSV_FILES}
+    missing = sorted(expected_sheets - sheets)
+    assert not missing, f"ScanReport.xlsx is missing expected sheets: {missing}"
