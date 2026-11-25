@@ -130,8 +130,8 @@ Because WhiteRabbit profiles tabular/relational schemas rather than nested FHIR 
 Use OHDSI **Rabbit-in-a-Hat** to design the formal source-to-OMOP CDM v5.4 ETL specification, and maintain an explicit crosswalk to the FHIR R4 Bulk NDJSON resources so downstream Glue jobs remain traceable to the OHDSI design.
 
 **Tasks:**
-- [ ] Launch Rabbit-in-a-Hat (`./tools/WhiteRabbit/bin/rabbitInAHat`), open `docs/ohdsi/ScanReport.xlsx`, and select **OMOP CDM v5.4** as the target data model.
-- [ ] Complete table-level and field-level mappings for the core OMOP CDM v5.4 domains:
+- [x] Launch Rabbit-in-a-Hat (`./tools/WhiteRabbit/bin/rabbitInAHat`), open `docs/ohdsi/ScanReport.xlsx`, and select **OMOP CDM v5.4** as the target data model.
+- [x] Complete table-level and field-level mappings for the core OMOP CDM v5.4 domains:
 
 | Synthea CSV Source | Target OMOP CDM v5.4 Table(s) | Corresponding FHIR R4 NDJSON Resource(s) |
 | :--- | :--- | :--- |
@@ -148,8 +148,8 @@ Use OHDSI **Rabbit-in-a-Hat** to design the formal source-to-OMOP CDM v5.4 ETL s
 | `payer_transitions.csv` | `payer_plan_period` | `Coverage.ndjson`, `ExplanationOfBenefit.ndjson` |
 | *(Derived)* | `observation_period` | Min/max clinical event dates per `Patient.id` |
 
-- [ ] Document ETL transformation rules inside Rabbit-in-a-Hat comments (e.g., UUID-to-integer surrogate key strategy for `person_id` / `visit_occurrence_id`, vocabulary concept lookups via `concept` + `concept_relationship` for `"Maps to"`, handling unmapped codes with `concept_id = 0` while preserving `*_source_value`).
-- [ ] Save and commit Rabbit-in-a-Hat outputs:
+- [x] Document ETL transformation rules inside Rabbit-in-a-Hat comments (e.g., UUID-to-integer surrogate key strategy for `person_id` / `visit_occurrence_id`, vocabulary concept lookups via `concept` + `concept_relationship` for `"Maps to"`, handling unmapped codes with `concept_id = 0` while preserving `*_source_value`).
+- [x] Save and commit Rabbit-in-a-Hat outputs:
   - `docs/ohdsi/synthea_to_omop_v54.json.gz` (editable project file)
   - `docs/ohdsi/etl_spec.docx` (generated ETL specification document)
 - [x] Author `docs/ohdsi/fhir_r4_crosswalk.md` documenting exact FHIR R4 JSONPath expressions for every mapped field in the Rabbit-in-a-Hat spec (e.g., `Condition.code.coding[0].system` + `.code`, `Condition.subject.reference`, `Condition.encounter.reference`, `Condition.onsetDateTime`, `Condition.abatementDateTime`).
@@ -164,5 +164,5 @@ Before transitioning to Phase 2 (LocalStack/Docker infrastructure & HealthLake/H
 - [x] `./scripts/generate_synthea.sh` reproduces both `data/synthea/fhir/*.ndjson` and `data/synthea/csv/*.csv` deterministically.
 - [x] `uv run pytest tests/test_synthea_output.py` passes all NDJSON/CSV integrity assertions.
 - [x] `./scripts/run_whiterabbit.sh` generates `docs/ohdsi/ScanReport.xlsx` without errors.
-- [ ] `docs/ohdsi/profiling_notes.md`, `docs/ohdsi/synthea_to_omop_v54.json.gz`, `docs/ohdsi/etl_spec.docx`, and `docs/ohdsi/fhir_r4_crosswalk.md` are complete and committed.
+- [x] `docs/ohdsi/profiling_notes.md`, `docs/ohdsi/synthea_to_omop_v54.json.gz`, `docs/ohdsi/etl_spec.docx`, and `docs/ohdsi/fhir_r4_crosswalk.md` are complete and committed.
 - [x] **Code Quality Gate**: Review and update `validate_code.sh` (and `pyproject.toml` dev dependency groups) as needed so it executes cleanly via `uv run` and aligns with the repository's active Python stack (e.g., adjusting `semgrep` rules if FastAPI is not in use), then confirm `./validate_code.sh` passes.
