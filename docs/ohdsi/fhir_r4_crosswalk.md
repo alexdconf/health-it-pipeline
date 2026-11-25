@@ -46,13 +46,15 @@ This crosswalk links the **OHDSI Rabbit-in-a-Hat** source-to-OMOP CDM v5.4 mappi
 | *(Constant)* | `death_type_concept_id` | *(Constant)* | `32817` (EHR) |
 
 ### `location` (from `Patient.address[0]` and `Organization.address[0]`)
+> **Synthea Bulk FHIR Note**: Synthea v4.0.0 bulk FHIR output populates `$.address[0].district` in `0/1,132` `Patient` records (unlike `patients.csv`'s `COUNTY` column). As a result, `location.county` will be `NULL` when ingesting from FHIR unless enriched externally (e.g., via a ZIP-to-county lookup) in Phase 3.
+
 | Synthea CSV Column | OMOP CDM v5.4 Column | FHIR R4 JSONPath (`Patient` / `Organization`) | Transformation / Notes |
 | :--- | :--- | :--- | :--- |
 | `ADDRESS` | `address_1` | `$.address[0].line[0]` | Street address line 1 |
 | `CITY` | `city` | `$.address[0].city` | City name |
 | `STATE` | `state` | `$.address[0].state` | 2-letter US state abbreviation |
 | `ZIP` | `zip` | `$.address[0].postalCode` | 5-digit ZIP (truncate to 9 chars max) |
-| `COUNTY` | `county` | `$.address[0].district` | County name (where present) |
+| `COUNTY` | `county` | `$.address[0].district` *(absent in Synthea v4.0.0 FHIR)* | `NULL` from FHIR unless enriched via ZIP-to-county lookup |
 | `LAT` / `LON` | `latitude` / `longitude` | `$.address[0].extension[?(@.url=='http://hl7.org/fhir/StructureDefinition/geolocation')].extension[?(@.url=='latitude'/'longitude')].valueDecimal` | Geolocation extension |
 
 ---

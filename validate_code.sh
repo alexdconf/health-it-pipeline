@@ -11,7 +11,7 @@ echo "=== 3. Bandit Security Scan ==="
 uv run bandit -r src/ -ll
 
 echo "=== 4. Semgrep Static Analysis ==="
-uvx semgrep --config p/python --error src/
+uvx --from "semgrep==1.187.0" semgrep --config p/python --error src/
 
 echo "=== 5. Dependency Vulnerability Audit ==="
 uv run pip-audit
