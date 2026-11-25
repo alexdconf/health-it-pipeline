@@ -48,12 +48,12 @@ health-it-pipeline/
 Create an executable `setup.sh` at the repository root so any contributor can validate prerequisites before running Phase 1.
 
 **Tasks:**
-- [ ] Verify **Java 17** (`java -version`) is installed and active on `PATH` (Eclipse Temurin 17 LTS recommended via SDKMAN; optionally include `.sdkmanrc` in the repo root). Fail fast with actionable SDKMAN install instructions if Java is missing or not major version 17.
-- [ ] Verify **Python & `uv`** (`uv --version`, Python version matching `.python-version` / `pyproject.toml`) and run `uv sync` to ensure the virtual environment is ready.
-- [ ] Verify (or download with pinned versions/checksums) required Java artifacts into `tools/`:
+- [x] Verify **Java 17** (`java -version`) is installed and active on `PATH` (Eclipse Temurin 17 LTS recommended via SDKMAN; optionally include `.sdkmanrc` in the repo root). Fail fast with actionable SDKMAN install instructions if Java is missing or not major version 17.
+- [x] Verify **Python & `uv`** (`uv --version`, Python version matching `.python-version` / `pyproject.toml`) and run `uv sync` to ensure the virtual environment is ready.
+- [x] Verify (or download with pinned versions/checksums) required Java artifacts into `tools/`:
   - `tools/synthea-with-dependencies.jar`
   - `tools/WhiteRabbit/` (containing `bin/whiteRabbit` and `bin/rabbitInAHat`)
-- [ ] Update `.gitignore` to exclude `data/synthea/` and `tools/` while keeping `config/`, `scripts/`, and `docs/ohdsi/` tracked in Git.
+- [x] Update `.gitignore` to exclude `data/synthea/` and `tools/` while keeping `config/`, `scripts/`, and `docs/ohdsi/` tracked in Git.
 
 ---
 
@@ -62,13 +62,13 @@ Create an executable `setup.sh` at the repository root so any contributor can va
 Generate a deterministic synthetic patient cohort in both **FHIR R4 Bulk NDJSON** (matching AWS HealthLake's `StartFHIRImportJob` / `StartFHIRExportJob` format) and **Synthea CSV** format (for WhiteRabbit profiling).
 
 **Tasks:**
-- [ ] Create `config/synthea/synthea.properties` with explicit export settings:
+- [x] Create `config/synthea/synthea.properties` with explicit export settings:
   - `exporter.fhir.export = true`
   - `exporter.fhir.bulk_data = true`
   - `exporter.fhir.use_us_core_ig = true`
   - `exporter.csv.export = true`
   - `exporter.baseDirectory = ./data/synthea`
-- [ ] Create `scripts/generate_synthea.sh` (`set -euo pipefail`) accepting optional overrides for population size (`POPULATION="${1:-1000}"`), seed (`SEED="${2:-42}"`), and state (`STATE="${3:-Massachusetts}"`):
+- [x] Create `scripts/generate_synthea.sh` (`set -euo pipefail`) accepting optional overrides for population size (`POPULATION="${1:-1000}"`), seed (`SEED="${2:-42}"`), and state (`STATE="${3:-Massachusetts}"`):
   ```bash
   java -jar tools/synthea-with-dependencies.jar \
     -s "$SEED" \
@@ -77,7 +77,7 @@ Generate a deterministic synthetic patient cohort in both **FHIR R4 Bulk NDJSON*
     "$STATE"
   ```
   *(Use `-p 100` for quick smoke tests and `-p 1000` for WhiteRabbit profiling so value distributions and rare clinical tables are well-represented.)*
-- [ ] Write automated validation tests in `tests/test_synthea_output.py` (executed via `uv run pytest`):
+- [x] Write automated validation tests in `tests/test_synthea_output.py` (executed via `uv run pytest`):
   - Confirm `data/synthea/fhir/` contains non-empty `.ndjson` files (including `Patient.ndjson`, `Encounter.ndjson`, `Condition.ndjson`, `Observation.ndjson`, `MedicationRequest.ndjson`, `Procedure.ndjson`, `Immunization.ndjson`).
   - Confirm `data/synthea/csv/` contains non-empty `.csv` files (`patients.csv`, `encounters.csv`, `conditions.csv`, `observations.csv`, `medications.csv`, `procedures.csv`, `immunizations.csv`, `allergies.csv`, `providers.csv`, `organizations.csv`, `payer_transitions.csv`).
   - Parse every line of sampled/all `.ndjson` files as valid JSON and assert presence of `resourceType` and `id`.
@@ -90,7 +90,7 @@ Generate a deterministic synthetic patient cohort in both **FHIR R4 Bulk NDJSON*
 Because WhiteRabbit profiles tabular/relational schemas rather than nested FHIR JSON, scan the Synthea native CSVs generated in Step 1.1 to inspect table structure, field types, null rates, and code distributions.
 
 **Tasks:**
-- [ ] Create `config/whiterabbit/WhiteRabbit.ini`:
+- [x] Create `config/whiterabbit/WhiteRabbit.ini`:
   ```ini
   DATABASE_TYPE = Delimited File
   WORKING_FOLDER = ./data/synthea/csv
@@ -117,8 +117,8 @@ Because WhiteRabbit profiles tabular/relational schemas rather than nested FHIR 
   TABLE_TO_SCAN = supplies.csv
   ```
   *(Note: `MIN_CELL_COUNT = 1` is appropriate for purely synthetic, non-PHI Synthea data so low-frequency clinical codes are visible during ETL design; for real clinical data this must be `>= 5`.)*
-- [ ] Create `scripts/run_whiterabbit.sh` (`set -euo pipefail`) to resolve absolute paths (if required by WhiteRabbit's `WORKING_FOLDER`), invoke `./tools/WhiteRabbit/bin/whiteRabbit -ini <resolved_ini>`, and copy the resulting `ScanReport.xlsx` to `docs/ohdsi/ScanReport.xlsx`.
-- [ ] Review `docs/ohdsi/ScanReport.xlsx` and document key findings in `docs/ohdsi/profiling_notes.md`:
+- [x] Create `scripts/run_whiterabbit.sh` (`set -euo pipefail`) to resolve absolute paths (if required by WhiteRabbit's `WORKING_FOLDER`), invoke `./tools/WhiteRabbit/bin/whiteRabbit -ini <resolved_ini>`, and copy the resulting `ScanReport.xlsx` to `docs/ohdsi/ScanReport.xlsx`.
+- [x] Review `docs/ohdsi/ScanReport.xlsx` and document key findings in `docs/ohdsi/profiling_notes.md`:
   - Row counts, null rates, and date ranges per table.
   - Coding systems observed (e.g., SNOMED-CT, LOINC, RxNorm, CVX, ICD-10-CM, NDC) — this directly defines the OHDSI Athena vocabulary bundle required in later phases.
   - Key anomalies or edge cases (e.g., missing stop dates on active conditions/medications, deceased patients, duplicate/unmapped codes, referential integrity across `PATIENT`, `ENCOUNTER`, `PROVIDER`, `ORGANIZATION`).
@@ -130,8 +130,8 @@ Because WhiteRabbit profiles tabular/relational schemas rather than nested FHIR 
 Use OHDSI **Rabbit-in-a-Hat** to design the formal source-to-OMOP CDM v5.4 ETL specification, and maintain an explicit crosswalk to the FHIR R4 Bulk NDJSON resources so downstream Glue jobs remain traceable to the OHDSI design.
 
 **Tasks:**
-- [ ] Launch Rabbit-in-a-Hat (`./tools/WhiteRabbit/bin/rabbitInAHat`), open `docs/ohdsi/ScanReport.xlsx`, and select **OMOP CDM v5.4** as the target data model.
-- [ ] Complete table-level and field-level mappings for the core OMOP CDM v5.4 domains:
+- [x] Launch Rabbit-in-a-Hat (`./tools/WhiteRabbit/bin/rabbitInAHat`), open `docs/ohdsi/ScanReport.xlsx`, and select **OMOP CDM v5.4** as the target data model.
+- [x] Complete table-level and field-level mappings for the core OMOP CDM v5.4 domains:
 
 | Synthea CSV Source | Target OMOP CDM v5.4 Table(s) | Corresponding FHIR R4 NDJSON Resource(s) |
 | :--- | :--- | :--- |
@@ -148,11 +148,11 @@ Use OHDSI **Rabbit-in-a-Hat** to design the formal source-to-OMOP CDM v5.4 ETL s
 | `payer_transitions.csv` | `payer_plan_period` | `Coverage.ndjson`, `ExplanationOfBenefit.ndjson` |
 | *(Derived)* | `observation_period` | Min/max clinical event dates per `Patient.id` |
 
-- [ ] Document ETL transformation rules inside Rabbit-in-a-Hat comments (e.g., UUID-to-integer surrogate key strategy for `person_id` / `visit_occurrence_id`, vocabulary concept lookups via `concept` + `concept_relationship` for `"Maps to"`, handling unmapped codes with `concept_id = 0` while preserving `*_source_value`).
-- [ ] Save and commit Rabbit-in-a-Hat outputs:
+- [x] Document ETL transformation rules inside Rabbit-in-a-Hat comments (e.g., UUID-to-integer surrogate key strategy for `person_id` / `visit_occurrence_id`, vocabulary concept lookups via `concept` + `concept_relationship` for `"Maps to"`, handling unmapped codes with `concept_id = 0` while preserving `*_source_value`).
+- [x] Save and commit Rabbit-in-a-Hat outputs:
   - `docs/ohdsi/synthea_to_omop_v54.json.gz` (editable project file)
   - `docs/ohdsi/etl_spec.docx` (generated ETL specification document)
-- [ ] Author `docs/ohdsi/fhir_r4_crosswalk.md` documenting exact FHIR R4 JSONPath expressions for every mapped field in the Rabbit-in-a-Hat spec (e.g., `Condition.code.coding[0].system` + `.code`, `Condition.subject.reference`, `Condition.encounter.reference`, `Condition.onsetDateTime`, `Condition.abatementDateTime`).
+- [x] Author `docs/ohdsi/fhir_r4_crosswalk.md` documenting exact FHIR R4 JSONPath expressions for every mapped field in the Rabbit-in-a-Hat spec (e.g., `Condition.code.coding[0].system` + `.code`, `Condition.subject.reference`, `Condition.encounter.reference`, `Condition.onsetDateTime`, `Condition.abatementDateTime`).
 
 ---
 
@@ -160,9 +160,9 @@ Use OHDSI **Rabbit-in-a-Hat** to design the formal source-to-OMOP CDM v5.4 ETL s
 
 Before transitioning to Phase 2 (LocalStack/Docker infrastructure & HealthLake/HAPI FHIR ingestion), verify all items below:
 
-- [ ] `./setup.sh` exits `0` cleanly on macOS with Java 17 (Temurin) and `uv`/Python configured.
-- [ ] `./scripts/generate_synthea.sh` reproduces both `data/synthea/fhir/*.ndjson` and `data/synthea/csv/*.csv` deterministically.
-- [ ] `uv run pytest tests/test_synthea_output.py` passes all NDJSON/CSV integrity assertions.
-- [ ] `./scripts/run_whiterabbit.sh` generates `docs/ohdsi/ScanReport.xlsx` without errors.
-- [ ] `docs/ohdsi/profiling_notes.md`, `docs/ohdsi/synthea_to_omop_v54.json.gz`, `docs/ohdsi/etl_spec.docx`, and `docs/ohdsi/fhir_r4_crosswalk.md` are complete and committed.
-- [ ] **Code Quality Gate**: Review and update `validate_code.sh` (and `pyproject.toml` dev dependency groups) as needed so it executes cleanly via `uv run` and aligns with the repository's active Python stack (e.g., adjusting `semgrep` rules if FastAPI is not in use), then confirm `./validate_code.sh` passes.
+- [x] `./setup.sh` exits `0` cleanly on macOS with Java 17 (Temurin) and `uv`/Python configured.
+- [x] `./scripts/generate_synthea.sh` reproduces both `data/synthea/fhir/*.ndjson` and `data/synthea/csv/*.csv` deterministically.
+- [x] `uv run pytest tests/test_synthea_output.py` passes all NDJSON/CSV integrity assertions.
+- [x] `./scripts/run_whiterabbit.sh` generates `docs/ohdsi/ScanReport.xlsx` without errors.
+- [x] `docs/ohdsi/profiling_notes.md`, `docs/ohdsi/synthea_to_omop_v54.json.gz`, `docs/ohdsi/etl_spec.docx`, and `docs/ohdsi/fhir_r4_crosswalk.md` are complete and committed.
+- [x] **Code Quality Gate**: Review and update `validate_code.sh` (and `pyproject.toml` dev dependency groups) as needed so it executes cleanly via `uv run` and aligns with the repository's active Python stack (e.g., adjusting `semgrep` rules if FastAPI is not in use), then confirm `./validate_code.sh` passes.
