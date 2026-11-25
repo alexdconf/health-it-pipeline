@@ -218,3 +218,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Phase 1: Generated synthetic data and downloaded Java tool binaries
+data/synthea/
+tools/
+

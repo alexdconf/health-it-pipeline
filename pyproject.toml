@@ -1,7 +1,7 @@
 [project]
 name = "health-it-pipeline"
 version = "0.1.0"
-description = "Add your description here"
+description = "End-to-end HL7 FHIR R4 to OMOP CDM v5.4 clinical data pipeline"
 readme = "README.md"
 authors = [
     { name = "Alex DeForge", email = "alexanderdeforge@gmail.com" }
@@ -9,9 +9,33 @@ authors = [
 requires-python = ">=3.14"
 dependencies = []
 
+[dependency-groups]
+dev = [
+    "bandit>=1.8.0",
+    "openpyxl>=3.1.5",
+    "pip-audit>=2.9.0",
+    "pyright>=1.1.400",
+    "pytest>=8.3.0",
+    "ruff>=0.11.0",
+]
+
 [project.scripts]
 health-it-pipeline = "health_it_pipeline:main"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pyright]
+pythonVersion = "3.14"
+include = ["src", "tests"]
