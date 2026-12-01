@@ -33,7 +33,7 @@ run_checkov() {
   elif uv run --no-sync checkov --version >/dev/null 2>&1; then
     uv run --no-sync checkov "$@"
   elif command -v uvx >/dev/null 2>&1; then
-    uvx --from "checkov==3.4.11" checkov "$@"
+    uvx --python 3.12 --from "checkov==3.4.11" checkov "$@"
   else
     echo "Error: checkov is not installed (neither on PATH nor via uv/uvx)." >&2
     exit 1

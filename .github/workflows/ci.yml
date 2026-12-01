@@ -16,11 +16,43 @@ concurrency:
 
 jobs:
   code-validation:
-    name: Code & Security Validation
+    name: Code, Shell & Synthea Validation
     runs-on: ubuntu-latest
+    env:
+      SYNTHEA_VERSION: v4.0.0
+      SYNTHEA_SHA256: ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Lint shell scripts
+        run: |
+          bash -n setup.sh validate_code.sh validate_infra.sh scripts/*.sh
+          shellcheck setup.sh validate_code.sh validate_infra.sh scripts/*.sh
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Synthea JAR
+        id: cache_synthea
+        uses: actions/cache@v4
+        with:
+          path: tools/synthea-with-dependencies.jar
+          key: synthea-${{ env.SYNTHEA_VERSION }}-${{ env.SYNTHEA_SHA256 }}
+
+      - name: Download and verify Synthea JAR
+        if: steps.cache_synthea.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p tools
+          curl -fSL -o tools/synthea-with-dependencies.jar \
+            "https://github.com/synthetichealth/synthea/releases/download/${SYNTHEA_VERSION}/synthea-with-dependencies.jar"
+          echo "${SYNTHEA_SHA256}  tools/synthea-with-dependencies.jar" | sha256sum -c -
+
+      - name: Generate small Synthea test cohort (25 patients)
+        run: ./scripts/generate_synthea.sh 25
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
@@ -40,48 +72,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check if Phase 2 IaC is populated
-        id: check_iac
-        run: |
-          if find iac -maxdepth 2 -name '*.tf' | grep -q .; then
-            echo "has_tf=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_tf=false" >> "$GITHUB_OUTPUT"
-            echo "No Terraform files in iac/ yet; skipping local stack validation until Phase 2 is implemented."
-          fi
-
       - name: Set up uv
-        if: steps.check_iac.outputs.has_tf == 'true'
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
 
       - name: Install Python dependencies
-        if: steps.check_iac.outputs.has_tf == 'true'
         run: uv sync --frozen
 
+      - name: Install Checkov (pinned)
+        run: |
+          uv tool install --python 3.12 "checkov==3.4.11"
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+
       - name: Set up Terraform
-        if: steps.check_iac.outputs.has_tf == 'true'
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_wrapper: false
 
       - name: Set up TFLint
-        if: steps.check_iac.outputs.has_tf == 'true'
         uses: terraform-linters/setup-tflint@v4
 
       - name: Install LocalStack CLI (lstk)
-        if: steps.check_iac.outputs.has_tf == 'true'
         run: npm install -g @localstack/lstk@1.5.1
 
       - name: Start local validation stack
-        if: steps.check_iac.outputs.has_tf == 'true'
         run: docker compose up -d --wait
 
       - name: Run infrastructure validation gates (Stage 1 Static + Stage 2 LocalStack)
-        if: steps.check_iac.outputs.has_tf == 'true'
         run: ./validate_infra.sh iac
 
       - name: Tear down local validation stack
-        if: always() && steps.check_iac.outputs.has_tf == 'true'
+        if: always()
         run: docker compose down -v
