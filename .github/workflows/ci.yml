@@ -72,7 +72,7 @@ jobs:
 
       - name: Install LocalStack CLI (lstk)
         if: steps.check_iac.outputs.has_tf == 'true'
-        run: npm install -g @localstack/lstk
+        run: npm install -g @localstack/lstk@1.5.1
 
       - name: Start local validation stack
         if: steps.check_iac.outputs.has_tf == 'true'

@@ -11,8 +11,9 @@ locals {
 module "storage" {
   source = "./modules/storage"
 
-  name_prefix = local.name_prefix
-  account_id  = local.account_id
+  name_prefix   = local.name_prefix
+  account_id    = local.account_id
+  force_destroy = var.environment != "prod"
 }
 
 module "iam" {
@@ -32,7 +33,6 @@ module "networking" {
   source = "./modules/networking"
 
   name_prefix = local.name_prefix
-  aws_region  = local.region
   vpc_cidr    = var.vpc_cidr
 }
 

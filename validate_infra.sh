@@ -13,7 +13,7 @@ run_checkov() {
   elif uv run --no-sync checkov --version >/dev/null 2>&1; then
     uv run --no-sync checkov "$@"
   elif command -v uvx >/dev/null 2>&1; then
-    uvx checkov "$@"
+    uvx --from "checkov==3.4.11" checkov "$@"
   else
     echo "Error: checkov is not installed (neither on PATH nor via uv/uvx)." >&2
     exit 1
@@ -53,6 +53,8 @@ echo "--- 2.2 LocalStack Terraform Integration Tests (lstk tf test) ---"
 (
   cd "$TF_DIR"
   env \
+    -u AWS_ACCESS_KEY_ID \
+    -u AWS_SECRET_ACCESS_KEY \
     -u AWS_PROFILE \
     -u AWS_SESSION_TOKEN \
     -u AWS_SHARED_CREDENTIALS_FILE \
@@ -60,6 +62,8 @@ echo "--- 2.2 LocalStack Terraform Integration Tests (lstk tf test) ---"
     terraform init -input=false >/dev/null
 
   env \
+    -u AWS_ACCESS_KEY_ID \
+    -u AWS_SECRET_ACCESS_KEY \
     -u AWS_PROFILE \
     -u AWS_SESSION_TOKEN \
     -u AWS_SHARED_CREDENTIALS_FILE \

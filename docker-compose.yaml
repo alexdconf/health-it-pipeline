@@ -70,7 +70,7 @@ services:
       start_period: 10s
 
   glue:
-    image: public.ecr.aws/glue/aws-glue-libs:5
+    image: public.ecr.aws/glue/aws-glue-libs:5@sha256:a54bd25fb72c55a2f28d07656a3cda943a042f345cc25f4c2c170667be864f01
     container_name: health-it-glue
     platform: linux/amd64
     entrypoint: ["sleep", "infinity"]

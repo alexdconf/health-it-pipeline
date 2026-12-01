@@ -1,5 +1,10 @@
+data "aws_availability_zones" "available" {
+  # checkov:skip=CKV_AWS_394:Result set is explicitly bounded via slice(..., 0, 2) so new AWS AZs cannot silently expand private subnets
+  state = "available"
+}
+
 locals {
-  availability_zones = ["${var.aws_region}a", "${var.aws_region}b"]
+  availability_zones = slice(data.aws_availability_zones.available.names, 0, 2)
 }
 
 resource "aws_vpc" "this" {
@@ -52,7 +57,14 @@ resource "aws_security_group" "glue" {
 
 resource "aws_vpc_security_group_ingress_rule" "glue_self" {
   security_group_id            = aws_security_group.glue.id
-  description                  = "Allow self-referencing traffic required by AWS Glue Spark executors."
+  description                  = "Allow self-referencing inbound traffic required by AWS Glue Spark executors."
+  referenced_security_group_id = aws_security_group.glue.id
+  ip_protocol                  = "-1"
+}
+
+resource "aws_vpc_security_group_egress_rule" "glue_self_egress" {
+  security_group_id            = aws_security_group.glue.id
+  description                  = "Allow self-referencing outbound traffic required by AWS Glue Spark driver/executor RPC."
   referenced_security_group_id = aws_security_group.glue.id
   ip_protocol                  = "-1"
 }
