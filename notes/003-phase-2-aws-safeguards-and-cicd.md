@@ -24,8 +24,8 @@ To ensure an accidental `terraform plan` or `terraform apply` from a developer l
    - `provider "aws"` sets `allowed_account_ids = var.allowed_account_ids`.
    - `var.allowed_account_ids` defaults to `["000000000000"]` (LocalStack's fixed account ID).
    - If real AWS credentials happen to be active on a workstation, Terraform aborts immediately via `sts:GetCallerIdentity` before reading or creating any live resources.
-2. **Partial Remote Backend (`iac/versions.tf`)**:
-   - An empty `backend "s3" {}` block allows local Stage 1 (`terraform init -backend=false`) and Stage 2 (`lstk tf init -backend=false` / `lstk tf test`) to run without touching remote AWS state, while CI supplies `-backend-config=...` during live deployments.
+2. **CI-Only Remote S3 Backend (`deploy-aws.yml`)**:
+   - `iac/versions.tf` omits a `backend "s3" {}` block so local Stage 1 (`terraform init -backend=false`) and Stage 2 (`terraform init` + `lstk tf test`) use ephemeral local state without touching remote AWS state, while `.github/workflows/deploy-aws.yml` injects `iac/backend.tf` (`terraform { backend "s3" {} }`) and supplies `-backend-config=...` during live CI/CD deployments.
 3. **Ambient Credential Scrubbing (`validate_infra.sh`)**:
    - Stage 2 verifies LocalStack is reachable at `http://localhost:4566/_localstack/health` and clears ambient developer AWS environment variables (`AWS_PROFILE`, `AWS_SESSION_TOKEN`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`) prior to invoking `lstk tf`.
 

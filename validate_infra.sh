@@ -4,6 +4,26 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_ROOT"
 
+# Safely load non-secret local overrides from .env (if present) without executing shell code
+# and without clobbering already-exported environment variables.
+if [[ -f "${REPO_ROOT}/.env" ]]; then
+  while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    line="${raw_line%$'\r'}"
+    [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      val="${val#\"}"
+      val="${val%\"}"
+      val="${val#\'}"
+      val="${val%\'}"
+      if [[ -z "${!key+x}" ]]; then
+        export "${key}=${val}"
+      fi
+    fi
+  done < "${REPO_ROOT}/.env"
+fi
+
 TF_DIR="${1:-iac}"
 LOCALSTACK_HEALTH_URL="http://localhost:${LOCALSTACK_PORT:-4566}/_localstack/health"
 

@@ -31,7 +31,11 @@ To keep `checkov` fail-closed in Phase 2 without introducing blanket suppression
 
 ---
 
-## 2. Follow-Up Updates Required in Phase 4 & Phase 6
+## 2. Follow-Up Updates Required in Phase 3, Phase 4 & Phase 6
+
+### Phase 3 (PySpark ETL & Aurora Loading)
+- Add `aws_glue_connection` in `iac/modules/glue/main.tf` linking `aws_glue_job.fhir_to_omop` to the private subnets and `glue_security_group_id`.
+- Add scoped EC2 ENI permissions and `secretsmanager:GetSecretValue` (scoped to Aurora's managed master secret ARN) to `glue_etl_access` in `iac/modules/iam/main.tf`.
 
 ### Phase 4 (Orchestration)
 - Add `iac/modules/orchestration/` (AWS Step Functions state machine + EventBridge rule + least-privilege execution role).

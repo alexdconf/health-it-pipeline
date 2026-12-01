@@ -59,7 +59,7 @@ health-it-pipeline/
 │           └── seed_cdm_source.sql             # Template for cdm_source metadata (required by Phase 5 DQD/Achilles)
 ├── iac/
 │   ├── .tflint.hcl                             # TFLint AWS ruleset config
-│   ├── versions.tf                             # Pinned Terraform & hashicorp/aws provider versions (+ partial S3 backend block for CI)
+│   ├── versions.tf                             # Pinned Terraform & hashicorp/aws provider versions (S3 backend injected CI-only in deploy-aws.yml)
 │   ├── providers.tf                            # AWS provider config with allowed_account_ids = var.allowed_account_ids
 │   ├── variables.tf                            # Shared variables: enable_aws_only_resources (default = true), allowed_account_ids (default = ["000000000000"])
 │   ├── main.tf                                 # Root composition of iac/modules/*
@@ -108,7 +108,7 @@ Implement the single-root, modular Terraform configuration for the AWS target st
 **Tasks:**
 - [x] Remove `iac/.gitkeep` once Terraform files are added.
 - [x] Create root configuration files in `iac/`:
-  - `versions.tf`: Pin `required_version` and `hashicorp/aws` (`~> 5.x` or current major version matching installed Terraform/provider) — single AWS provider only (no `awscc`). Include an empty partial `backend "s3" {}` block so local Stage 1 (`terraform init -backend=false`) and Stage 2 (`lstk tf init -backend=false` / `lstk tf test`) never touch AWS state while `.github/workflows/deploy-aws.yml` supplies `-backend-config` cleanly in CI/CD.
+  - `versions.tf`: Pin `required_version` and `hashicorp/aws` (`~> 5.x` or current major version matching installed Terraform/provider) — single AWS provider only (no `awscc`). Keep the remote `backend "s3" {}` declaration CI-only (injected as `iac/backend.tf` by `.github/workflows/deploy-aws.yml` right before `terraform init -backend-config=...`) so local Stage 1 (`terraform init -backend=false`) and Stage 2 (`terraform init` + `lstk tf test`) use ephemeral local state without touching AWS S3.
   - `providers.tf`: Configure `aws` provider with `allowed_account_ids = var.allowed_account_ids` and default tags (`Project = "health-it-pipeline"`, `ManagedBy = "terraform"`, `Environment = var.environment`).
   - `variables.tf`: Define `project_name`, `environment` (default `"dev"`), `aws_region` (default `"us-east-1"`), `enable_aws_only_resources` (`type = bool`, **`default = true`** so CI static checks and AWS deployments always include the full stack by default), `allowed_account_ids` (`type = list(string)`, **`default = ["000000000000"]`** — LocalStack's fixed account ID, causing any accidental workstation `terraform plan`/`apply` against live AWS to fail closed while `.github/workflows/deploy-aws.yml` overrides it via `TF_VAR_allowed_account_ids`), and non-secret sizing/config variables. Never hardcode database passwords or AWS credentials in `.tf` files (use `manage_master_user_password = true` on Aurora or sensitive variables without hardcoded literals).
   - `.tflint.hcl`: Enable the `aws` plugin ruleset and standard Terraform linting rules.
@@ -176,7 +176,7 @@ Update `validate_infra.sh` to reflect `iac/` as the source of truth and add auto
     - `tflint --chdir="$TF_DIR" --init` and `tflint --chdir="$TF_DIR" --minimum-failure-severity=error`
     - `checkov -d "$TF_DIR" --framework terraform --quiet --compact` (resolving system `checkov` or `uv`/`uvx` fallback cleanly, failing closed if unavailable).
   - Stage 2 (LocalStack & Container Integration Tests):
-    - Verify LocalStack is reachable at `http://localhost:4566/_localstack/health` (failing fast if not running) and scrub ambient developer AWS credentials (`env -u AWS_PROFILE -u AWS_SESSION_TOKEN -u AWS_SHARED_CREDENTIALS_FILE -u AWS_CONFIG_FILE`) before running `lstk tf -chdir="$TF_DIR" init -backend=false -input=false` and `lstk tf -chdir="$TF_DIR" test -verbose`.
+    - Verify LocalStack is reachable at `http://localhost:4566/_localstack/health` (failing fast if not running) and scrub ambient developer AWS credentials (`env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_PROFILE -u AWS_SESSION_TOKEN -u AWS_SHARED_CREDENTIALS_FILE -u AWS_CONFIG_FILE`) before running `terraform init -input=false` and `lstk tf test -verbose` inside `$TF_DIR`.
     - Run local stack smoke tests confirming HAPI FHIR, LocalStack, PostgreSQL 16 (with OMOP CDM v5.4 tables), and the Glue 5.0 container are healthy and reachable.
 - [x] Add `tests/test_infra_stack.py` (using a pytest marker such as `@pytest.mark.infra` or env-gated only when stack is up — while ensuring `./validate_code.sh` still passes cleanly when Docker containers are stopped, and `./validate_infra.sh iac` runs the full live stack smoke tests unconditionally!):
   - **LocalStack**: `GET http://localhost:4566/_localstack/health` reports `s3`, `iam`, `stepfunctions` running.
