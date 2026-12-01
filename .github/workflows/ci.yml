@@ -1,0 +1,87 @@
+name: CI — Code & Local Stack Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code-validation:
+    name: Code & Security Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Run code validation gates
+        run: ./validate_code.sh
+
+  infra-validation:
+    name: Terraform & Local Stack Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check if Phase 2 IaC is populated
+        id: check_iac
+        run: |
+          if find iac -maxdepth 2 -name '*.tf' | grep -q .; then
+            echo "has_tf=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_tf=false" >> "$GITHUB_OUTPUT"
+            echo "No Terraform files in iac/ yet; skipping local stack validation until Phase 2 is implemented."
+          fi
+
+      - name: Set up uv
+        if: steps.check_iac.outputs.has_tf == 'true'
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        if: steps.check_iac.outputs.has_tf == 'true'
+        run: uv sync --frozen
+
+      - name: Set up Terraform
+        if: steps.check_iac.outputs.has_tf == 'true'
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Set up TFLint
+        if: steps.check_iac.outputs.has_tf == 'true'
+        uses: terraform-linters/setup-tflint@v4
+
+      - name: Install LocalStack CLI (lstk)
+        if: steps.check_iac.outputs.has_tf == 'true'
+        run: npm install -g @localstack/lstk
+
+      - name: Start local validation stack
+        if: steps.check_iac.outputs.has_tf == 'true'
+        run: docker compose up -d --wait
+
+      - name: Run infrastructure validation gates (Stage 1 Static + Stage 2 LocalStack)
+        if: steps.check_iac.outputs.has_tf == 'true'
+        run: ./validate_infra.sh iac
+
+      - name: Tear down local validation stack
+        if: always() && steps.check_iac.outputs.has_tf == 'true'
+        run: docker compose down -v
