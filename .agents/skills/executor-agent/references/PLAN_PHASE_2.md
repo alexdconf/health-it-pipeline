@@ -88,13 +88,13 @@ health-it-pipeline/
 Extend the root preflight script and `.gitignore` so Phase 2 tools are checked consistently and sensitive/ephemeral artifacts are never committed.
 
 **Tasks:**
-- [ ] Extend `setup.sh` to verify Phase 2 CLI prerequisites (fail fast with actionable macOS/Homebrew install instructions if missing):
+- [x] Extend `setup.sh` to verify Phase 2 CLI prerequisites (fail fast with actionable macOS/Homebrew install instructions if missing):
   - `docker` and `docker compose version`
   - `terraform` (`terraform version`)
   - `tflint` (`tflint --version`)
   - `checkov` — accept **either** a system `checkov` binary on `PATH` **or** `uv`/`uvx`-managed `checkov` (so whichever installation method is active works seamlessly).
   - `lstk` (`lstk --version`)
-- [ ] Update `.gitignore` to exclude:
+- [x] Update `.gitignore` to exclude:
   - Terraform working directories & state: `.terraform/`, `*.tfstate`, `*.tfstate.*`, `*.tfvars`, `crash.log`, `override.tf`, `override.tf.json`, `*_override.tf`, `*_override.tf.json` (keep `.terraform.lock.hcl` tracked for reproducible provider versions).
   - Future OHDSI Athena vocabulary bundles (`data/athena/`).
   - Confirm `.env` remains gitignored while `.env.example` is tracked.
@@ -106,24 +106,24 @@ Extend the root preflight script and `.gitignore` so Phase 2 tools are checked c
 Implement the single-root, modular Terraform configuration for the AWS target stack with clean test-vs-deploy control.
 
 **Tasks:**
-- [ ] Remove `iac/.gitkeep` once Terraform files are added.
-- [ ] Create root configuration files in `iac/`:
+- [x] Remove `iac/.gitkeep` once Terraform files are added.
+- [x] Create root configuration files in `iac/`:
   - `versions.tf`: Pin `required_version` and `hashicorp/aws` (`~> 5.x` or current major version matching installed Terraform/provider) — single AWS provider only (no `awscc`). Include an empty partial `backend "s3" {}` block so local Stage 1 (`terraform init -backend=false`) and Stage 2 (`lstk tf init -backend=false` / `lstk tf test`) never touch AWS state while `.github/workflows/deploy-aws.yml` supplies `-backend-config` cleanly in CI/CD.
   - `providers.tf`: Configure `aws` provider with `allowed_account_ids = var.allowed_account_ids` and default tags (`Project = "health-it-pipeline"`, `ManagedBy = "terraform"`, `Environment = var.environment`).
   - `variables.tf`: Define `project_name`, `environment` (default `"dev"`), `aws_region` (default `"us-east-1"`), `enable_aws_only_resources` (`type = bool`, **`default = true`** so CI static checks and AWS deployments always include the full stack by default), `allowed_account_ids` (`type = list(string)`, **`default = ["000000000000"]`** — LocalStack's fixed account ID, causing any accidental workstation `terraform plan`/`apply` against live AWS to fail closed while `.github/workflows/deploy-aws.yml` overrides it via `TF_VAR_allowed_account_ids`), and non-secret sizing/config variables. Never hardcode database passwords or AWS credentials in `.tf` files (use `manage_master_user_password = true` on Aurora or sensitive variables without hardcoded literals).
   - `.tflint.hcl`: Enable the `aws` plugin ruleset and standard Terraform linting rules.
-- [ ] Implement LocalStack-compatible modules (always active):
+- [x] Implement LocalStack-compatible modules (always active):
   - `iac/modules/storage/`: Three S3 buckets (`raw-fhir`, `healthlake-export`, `glue-assets`) with `aws_s3_bucket_public_access_block` (all 4 flags `true`), `aws_s3_bucket_versioning`, and `aws_s3_bucket_server_side_encryption_configuration` (AES256 baseline; KMS CMK deferred to Phase 6).
   - `iac/modules/iam/`: Least-privilege IAM roles and policies for:
     - HealthLake import/export service role (scoped to `raw-fhir` and `healthlake-export` bucket ARNs — no `*:*`).
     - AWS Glue ETL execution role (scoped to `healthlake-export` read, `glue-assets` read/write, and Glue/CloudWatch baseline permissions).
-- [ ] Implement AWS-only modules (gated in `iac/main.tf` via `count = var.enable_aws_only_resources ? 1 : 0`):
+- [x] Implement AWS-only modules (gated in `iac/main.tf` via `count = var.enable_aws_only_resources ? 1 : 0`):
   - `iac/modules/networking/`: VPC, private subnets across 2 AZs, DB subnet group, and least-privilege security groups for Aurora PostgreSQL (port 5432 restricted to Glue SG) and Glue ENIs.
   - `iac/modules/healthlake/`: `aws_cloudformation_stack` deploying `AWS::HealthLake::FHIRDatastore` (`DatastoreTypeVersion: R4`, `PreloadDataConfig` omitted/empty) using the existing `hashicorp/aws` provider.
   - `iac/modules/glue/`: `aws_glue_catalog_database` (`omop_cdm_v54`) + `aws_glue_job` stub (`glue_version = "5.0"`, `worker_type = "G.1X"`, `script_location` pointing to `s3://<glue-assets>/scripts/fhir_to_omop.py`).
   - `iac/modules/aurora/`: `aws_rds_cluster` (`engine = "aurora-postgresql"`, `engine_version` 16.x, `database_name = "omop"`, `storage_encrypted = true`, `manage_master_user_password = true`, private subnets) + `aws_rds_cluster_instance`.
-- [ ] Annotate any Phase 6-deferred Checkov findings with explicit, targeted `# checkov:skip=<ID>:Deferred to Phase 6 (HIPAA hardening)` comments and document every skipped check in `notes/004-phase-2-deferred-hipaa-and-infra.md`.
-- [ ] Write native Terraform integration tests in `iac/tests/localstack.tftest.hcl`:
+- [x] Annotate any Phase 6-deferred Checkov findings with explicit, targeted `# checkov:skip=<ID>:Deferred to Phase 6 (HIPAA hardening)` comments and document every skipped check in `notes/004-phase-2-deferred-hipaa-and-infra.md`.
+- [x] Write native Terraform integration tests in `iac/tests/localstack.tftest.hcl`:
   - Set `variables { enable_aws_only_resources = false }` inside the test file so `lstk tf test` exercises S3 + IAM creation cleanly against LocalStack without modifying root defaults.
   - Assert all 3 S3 buckets exist with public-access blocks and versioning enabled, and IAM roles/policies are created with expected names/ARNs.
 
@@ -134,9 +134,9 @@ Implement the single-root, modular Terraform configuration for the AWS target st
 Prepare the official OHDSI OMOP CDM v5.4 PostgreSQL schema scripts, split into pre-load DDL and post-load constraints/indexes per `notes/001-planning-gaps-and-considerations.md`.
 
 **Tasks:**
-- [ ] Create `sql/omop_cdm_v54/01_create_schemas.sql` to create `cdm` (OMOP clinical & vocabulary tables) and `results` (reserved for Phase 5 DQD & Achilles) schemas idempotently (`CREATE SCHEMA IF NOT EXISTS`).
-- [ ] Vendor the official pinned **OHDSI `CommonDataModel` v5.4** PostgreSQL DDL into `sql/omop_cdm_v54/02_omop_cdm_v54_ddl.sql` (targeting schema `cdm`, with header comment citing the exact upstream OHDSI release tag/URL).
-- [ ] Store the corresponding post-load scripts under `sql/omop_cdm_v54/post_load/`:
+- [x] Create `sql/omop_cdm_v54/01_create_schemas.sql` to create `cdm` (OMOP clinical & vocabulary tables) and `results` (reserved for Phase 5 DQD & Achilles) schemas idempotently (`CREATE SCHEMA IF NOT EXISTS`).
+- [x] Vendor the official pinned **OHDSI `CommonDataModel` v5.4** PostgreSQL DDL into `sql/omop_cdm_v54/02_omop_cdm_v54_ddl.sql` (targeting schema `cdm`, with header comment citing the exact upstream OHDSI release tag/URL).
+- [x] Store the corresponding post-load scripts under `sql/omop_cdm_v54/post_load/`:
   - `omop_cdm_v54_primary_keys.sql`
   - `omop_cdm_v54_constraints.sql`
   - `omop_cdm_v54_indices.sql`
@@ -151,9 +151,9 @@ Define the containerized local validation stack mirroring the AWS data flow.
 > **Why Container Images Are Pinned**: Every service in `docker-compose.yaml` MUST use an explicit, pinned image tag (never `:latest`). Pinning prevents silent breaking upgrades to FHIR API behavior, LocalStack AWS emulation, PostgreSQL wire/SQL defaults, or Spark/Java runtimes, improves supply-chain reproducibility, and satisfies `critic-agent` container security checks. In particular, AWS Glue is pinned to `glue_libs_5.0.0_image_01` because Glue 5.0 bundles **Spark 3.5 + Java 17 + Python 3.11**, matching our repository's Java 17 convention (and running with `platform: linux/amd64` for Apple Silicon compatibility).
 
 **Tasks:**
-- [ ] Populate `.dockerignore` to exclude `.git`, `.venv`, `__pycache__`, `data/synthea/`, `data/athena/`, `tools/`, `iac/.terraform/`, `docs/`, and `.env`.
-- [ ] Create `.env.example` with non-secret local defaults (`POSTGRES_DB=omop`, `POSTGRES_USER=omop_admin`, `POSTGRES_PASSWORD=localdev_omop_change_me`, `AWS_DEFAULT_REGION=us-east-1`, `AWS_ACCESS_KEY_ID=test`, `AWS_SECRET_ACCESS_KEY=test`, service ports) and reference `${VAR:-default}` in `docker-compose.yaml` so zero credentials are hardcoded.
-- [ ] Author `docker-compose.yaml` on a shared bridge network (`health-it-net`) with health checks for all services:
+- [x] Populate `.dockerignore` to exclude `.git`, `.venv`, `__pycache__`, `data/synthea/`, `data/athena/`, `tools/`, `iac/.terraform/`, `docs/`, and `.env`.
+- [x] Create `.env.example` with non-secret local defaults (`POSTGRES_DB=omop`, `POSTGRES_USER=omop_admin`, `POSTGRES_PASSWORD=localdev_omop_change_me`, `AWS_DEFAULT_REGION=us-east-1`, `AWS_ACCESS_KEY_ID=test`, `AWS_SECRET_ACCESS_KEY=test`, service ports) and reference `${VAR:-default}` in `docker-compose.yaml` so zero credentials are hardcoded.
+- [x] Author `docker-compose.yaml` on a shared bridge network (`health-it-net`) with health checks for all services:
   - **`localstack`**: `localstack/localstack:<pinned-community-tag>` with `SERVICES=s3,iam,stepfunctions,sts`, port `4566`, and `/_localstack/health` healthcheck.
   - **`hapi-fhir`**: `hapiproject/hapi:<pinned-tag>` configured for **FHIR R4** (`hapi.fhir.fhir_version=R4`) with bulk export (`hapi.fhir.bulk_export_enabled=true`) enabled for Phase 3, port `8080`, and `GET /fhir/metadata` healthcheck.
   - **`postgres`**: `postgres:16.<pinned>-alpine` mounted with `./sql/omop_cdm_v54/01_create_schemas.sql` and `./sql/omop_cdm_v54/02_omop_cdm_v54_ddl.sql` into `/docker-entrypoint-initdb.d/` (read-only), named volume for data persistence, port `5432`, and `pg_isready` healthcheck.
@@ -166,7 +166,7 @@ Define the containerized local validation stack mirroring the AWS data flow.
 Update `validate_infra.sh` to reflect `iac/` as the source of truth and add automated smoke tests for the containerized stack.
 
 **Tasks:**
-- [ ] Update `validate_infra.sh`:
+- [x] Update `validate_infra.sh`:
   - Change default directory from `infra` to `iac`: `TF_DIR="${1:-iac}"`.
   - Add `docker compose config -q` validation in Stage 1.
   - Stage 1 (Static & Security Analysis):
@@ -178,12 +178,12 @@ Update `validate_infra.sh` to reflect `iac/` as the source of truth and add auto
   - Stage 2 (LocalStack & Container Integration Tests):
     - Verify LocalStack is reachable at `http://localhost:4566/_localstack/health` (failing fast if not running) and scrub ambient developer AWS credentials (`env -u AWS_PROFILE -u AWS_SESSION_TOKEN -u AWS_SHARED_CREDENTIALS_FILE -u AWS_CONFIG_FILE`) before running `lstk tf -chdir="$TF_DIR" init -backend=false -input=false` and `lstk tf -chdir="$TF_DIR" test -verbose`.
     - Run local stack smoke tests confirming HAPI FHIR, LocalStack, PostgreSQL 16 (with OMOP CDM v5.4 tables), and the Glue 5.0 container are healthy and reachable.
-- [ ] Add `tests/test_infra_stack.py` (using a pytest marker such as `@pytest.mark.infra` or env-gated only when stack is up — while ensuring `./validate_code.sh` still passes cleanly when Docker containers are stopped, and `./validate_infra.sh iac` runs the full live stack smoke tests unconditionally!):
+- [x] Add `tests/test_infra_stack.py` (using a pytest marker such as `@pytest.mark.infra` or env-gated only when stack is up — while ensuring `./validate_code.sh` still passes cleanly when Docker containers are stopped, and `./validate_infra.sh iac` runs the full live stack smoke tests unconditionally!):
   - **LocalStack**: `GET http://localhost:4566/_localstack/health` reports `s3`, `iam`, `stepfunctions` running.
   - **HAPI FHIR**: `GET http://localhost:8080/fhir/metadata` returns HTTP 200 with `resourceType == "CapabilityStatement"` and `fhirVersion` starting with `"4.0"`.
   - **PostgreSQL 16**: Query `information_schema.tables` confirming `cdm` schema contains core OMOP CDM v5.4 tables (`person`, `death`, `location`, `care_site`, `provider`, `observation_period`, `visit_occurrence`, `condition_occurrence`, `drug_exposure`, `procedure_occurrence`, `measurement`, `observation`, `payer_plan_period`, `concept`, `concept_relationship`, `cdm_source`) and `results` schema exists.
   - **Glue 5.0 Container**: `docker compose exec -T glue spark-submit --version` succeeds and reports Spark 3.5 / Java 17.
-- [ ] Create `notes/004-phase-2-deferred-hipaa-and-infra.md` documenting:
+- [x] Create `notes/004-phase-2-deferred-hipaa-and-infra.md` documenting:
   - Every `# checkov:skip` annotation added for Phase 6-deferred HIPAA controls.
   - Exact follow-up updates required in `validate_infra.sh` and `iac/` during Phase 6.
 
@@ -193,12 +193,12 @@ Update `validate_infra.sh` to reflect `iac/` as the source of truth and add auto
 
 Before transitioning to Phase 3 (FHIR Ingestion, PySpark OMOP Mapping & Aurora Loading), verify all items below:
 
-- [ ] `./setup.sh` exits `0` cleanly on macOS, verifying Phase 1 tools (Java 17, `uv`/Python, Synthea, WhiteRabbit) plus Phase 2 tools (`docker`, `docker compose`, `terraform`, `tflint`, `checkov` [system or `uv`], `lstk`).
-- [ ] `bash -n setup.sh validate_infra.sh` passes cleanly.
-- [ ] `docker compose config -q` exits `0` with pinned image tags (no `:latest`) and no hardcoded secrets.
-- [ ] `./validate_infra.sh iac` exits `0` end-to-end:
+- [x] `./setup.sh` exits `0` cleanly on macOS, verifying Phase 1 tools (Java 17, `uv`/Python, Synthea, WhiteRabbit) plus Phase 2 tools (`docker`, `docker compose`, `terraform`, `tflint`, `checkov` [system or `uv`], `lstk`).
+- [x] `bash -n setup.sh validate_infra.sh` passes cleanly.
+- [x] `docker compose config -q` exits `0` with pinned image tags (no `:latest`) and no hardcoded secrets.
+- [x] `./validate_infra.sh iac` exits `0` end-to-end:
   - Stage 1 passes: `terraform fmt -check`, `terraform validate`, `tflint`, `checkov` (0 unmitigated findings; only documented Phase 6 skips).
   - Stage 2 passes: `lstk tf test` passes all `iac/tests/localstack.tftest.hcl` assertions against LocalStack, and all container stack smoke tests pass (LocalStack, HAPI FHIR R4, PostgreSQL 16 with OMOP CDM v5.4 `cdm` & `results` schemas, Glue 5.0 container).
-- [ ] `./validate_code.sh` continues to pass (`ruff`, `pyright`, `bandit`, pinned `semgrep`, `pip-audit`, `pytest`) with zero regressions.
-- [ ] `notes/004-phase-2-deferred-hipaa-and-infra.md` clearly records all Phase 6-deferred HIPAA items and `validate_infra.sh` follow-ups.
-- [ ] `.github/workflows/ci.yml` and `.github/workflows/deploy-aws.yml` remain aligned with `iac/` variables (`allowed_account_ids`, `enable_aws_only_resources`), partial S3 backend config, and `validate_infra.sh`.
+- [x] `./validate_code.sh` continues to pass (`ruff`, `pyright`, `bandit`, pinned `semgrep`, `pip-audit`, `pytest`) with zero regressions.
+- [x] `notes/004-phase-2-deferred-hipaa-and-infra.md` clearly records all Phase 6-deferred HIPAA items and `validate_infra.sh` follow-ups.
+- [x] `.github/workflows/ci.yml` and `.github/workflows/deploy-aws.yml` remain aligned with `iac/` variables (`allowed_account_ids`, `enable_aws_only_resources`), partial S3 backend config, and `validate_infra.sh`.

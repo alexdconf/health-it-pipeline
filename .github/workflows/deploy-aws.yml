@@ -83,6 +83,13 @@ jobs:
 
       - name: Terraform Init (Remote S3 Backend)
         run: |
+          # Inject the partial S3 backend only during live CI/CD deploys so local
+          # development and `lstk tf test` stay on ephemeral local state.
+          cat > iac/backend.tf <<'EOF'
+          terraform {
+            backend "s3" {}
+          }
+          EOF
           terraform -chdir=iac init -input=false \
             -backend-config="bucket=${TF_STATE_BUCKET}" \
             -backend-config="key=health-it-pipeline/${{ inputs.environment }}/terraform.tfstate" \

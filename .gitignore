@@ -223,5 +223,20 @@ __marimo__/
 data/synthea/
 tools/
 
+# Phase 2: Terraform working directories, state, and variable files
+# (Keep .terraform.lock.hcl tracked for reproducible provider versions)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Future Phase 3: OHDSI Athena vocabulary bundles
+data/athena/
+
 # macOS
 .DS_Store

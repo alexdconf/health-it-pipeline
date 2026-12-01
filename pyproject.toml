@@ -28,6 +28,10 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not infra'"
+markers = [
+    "infra: live Docker Compose and LocalStack integration smoke tests (run via validate_infra.sh)",
+]
 
 [tool.ruff]
 line-length = 100
