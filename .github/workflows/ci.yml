@@ -80,11 +80,6 @@ jobs:
       - name: Install Python dependencies
         run: uv sync --frozen
 
-      - name: Install Checkov (pinned)
-        run: |
-          uv tool install --python 3.12 "checkov==3.4.11"
-          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
-
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
         with:

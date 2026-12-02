@@ -170,21 +170,17 @@ EOF
 fi
 echo "OK: $(tflint --version | head -n 1)"
 
-if command -v checkov >/dev/null 2>&1; then
-  echo "OK: checkov $(checkov --version 2>&1 | head -n 1) (system)"
-elif uv run --no-sync checkov --version >/dev/null 2>&1; then
-  echo "OK: checkov $(uv run --no-sync checkov --version 2>&1 | head -n 1) (uv)"
-elif command -v uvx >/dev/null 2>&1; then
-  echo "OK: checkov (via uvx fallback)"
-else
+if ! command -v uvx >/dev/null 2>&1; then
   cat >&2 <<'EOF'
-Error: checkov is not installed and uvx is not available.
-Install Checkov (macOS/Homebrew or uv):
-  brew install checkov
-  # or: uv tool install checkov
+Error: uvx is not installed or not on PATH (required for pinned Checkov & Semgrep).
+Install uv (macOS/Linux):
+  brew install uv
+  # or: curl -LsSf https://astral.sh/uv/install.sh | sh
 EOF
   exit 1
 fi
+CHECKOV_VERSION="$(uvx --python 3.12 --from "checkov==3.4.11" checkov --version 2>&1 | head -n 1)"
+echo "OK: checkov ${CHECKOV_VERSION} (uvx, Python 3.12)"
 
 if ! command -v lstk >/dev/null 2>&1; then
   cat >&2 <<'EOF'

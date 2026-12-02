@@ -28,16 +28,11 @@ TF_DIR="${1:-iac}"
 LOCALSTACK_HEALTH_URL="http://localhost:${LOCALSTACK_PORT:-4566}/_localstack/health"
 
 run_checkov() {
-  if command -v checkov >/dev/null 2>&1; then
-    checkov "$@"
-  elif uv run --no-sync checkov --version >/dev/null 2>&1; then
-    uv run --no-sync checkov "$@"
-  elif command -v uvx >/dev/null 2>&1; then
-    uvx --python 3.12 --from "checkov==3.4.11" checkov "$@"
-  else
-    echo "Error: checkov is not installed (neither on PATH nor via uv/uvx)." >&2
+  if ! command -v uvx >/dev/null 2>&1; then
+    echo "Error: uvx is not installed or not on PATH (required to run pinned Checkov)." >&2
     exit 1
   fi
+  uvx --python 3.12 --from "checkov==3.4.11" checkov "$@"
 }
 
 echo "=== Stage 1: Compose Config, Static Terraform & Security Analysis ==="
