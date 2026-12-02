@@ -67,7 +67,7 @@ To open or edit the OHDSI mapping interactively:
 
 ### Additional Prerequisites
 - **Docker Desktop** (with Compose v2)
-- **Terraform** (`>= 1.10, < 2.0`), **TFLint**, **Checkov** (system binary or `uv`/`uvx`), and **LocalStack CLI (`lstk`)**
+- **Terraform** (`>= 1.10, < 2.0`), **TFLint**, **LocalStack CLI (`lstk`)**, and **Checkov** (pinned and run automatically via `uvx` on Python 3.12)
 - Run `./setup.sh` to verify all Phase 1 and Phase 2 tools in one command.
 
 ### Running & Validating the Local Stack
