@@ -1,0 +1,111 @@
+# Local pipeline & validation stack mirroring the AWS target architecture:
+#   HAPI FHIR R4 (AWS HealthLake) -> LocalStack S3/IAM/Step Functions -> AWS Glue 5.0 PySpark -> PostgreSQL 16 (Aurora OMOP CDM v5.4)
+#
+# All images are pinned to explicit versions (never `:latest`) for reproducibility.
+# Non-secret defaults match `.env.example`; copy `.env.example` to `.env` to override locally.
+
+services:
+  localstack:
+    image: localstack/localstack:4.2.0
+    container_name: health-it-localstack
+    ports:
+      - "${LOCALSTACK_PORT:-4566}:4566"
+    environment:
+      SERVICES: s3,iam,stepfunctions,sts
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+      LS_LOG: warn
+    networks:
+      - health-it-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4566/_localstack/health | grep -q '\"s3\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  hapi-fhir:
+    image: hapiproject/hapi:v8.0.0-tomcat
+    container_name: health-it-hapi-fhir
+    ports:
+      - "${HAPI_FHIR_PORT:-8080}:8080"
+    environment:
+      hapi.fhir.fhir_version: R4
+      hapi.fhir.bulk_export_enabled: "true"
+      hapi.fhir.allow_multiple_delete: "true"
+    networks:
+      - health-it-net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /fhir/metadata HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && head -n 1 <&3 | grep -q "200"',
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 20s
+
+  postgres:
+    image: postgres:16.8-alpine
+    container_name: health-it-postgres
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-omop}
+      POSTGRES_USER: ${POSTGRES_USER:-omop_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev_omop_change_me}
+    volumes:
+      - omop-postgres16-data:/var/lib/postgresql/data
+      - ./sql/omop_cdm_v54/01_create_schemas.sql:/docker-entrypoint-initdb.d/01_create_schemas.sql:ro
+      - ./sql/omop_cdm_v54/02_omop_cdm_v54_ddl.sql:/docker-entrypoint-initdb.d/02_omop_cdm_v54_ddl.sql:ro
+    networks:
+      - health-it-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-omop_admin} -d ${POSTGRES_DB:-omop}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  glue:
+    image: public.ecr.aws/glue/aws-glue-libs:5@sha256:a54bd25fb72c55a2f28d07656a3cda943a042f345cc25f4c2c170667be864f01
+    container_name: health-it-glue
+    platform: linux/amd64
+    entrypoint: ["sleep", "infinity"]
+    environment:
+      AWS_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+      AWS_ENDPOINT_URL: http://localstack:4566
+      S3_ENDPOINT_URL: http://localstack:4566
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-omop}
+      PGUSER: ${POSTGRES_USER:-omop_admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-localdev_omop_change_me}
+    volumes:
+      - ./src:/home/hadoop/workspace/src:ro
+      - ./data:/home/hadoop/workspace/data
+    depends_on:
+      localstack:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - health-it-net
+    healthcheck:
+      test: ["CMD-SHELL", "command -v spark-submit >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+networks:
+  health-it-net:
+    driver: bridge
+
+volumes:
+  omop-postgres16-data:

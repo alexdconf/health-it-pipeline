@@ -49,8 +49,8 @@ flowchart LR
 
 | Phase | Document | Scope | Status |
 | :--- | :--- | :--- | :--- |
-| **Phase 1** | [PLAN_PHASE_1.md](./PLAN_PHASE_1.md) | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk | **Planned (Current)** |
-| **Phase 2** | *(Upcoming — `PLAN_PHASE_2.md`)* | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR, Glue PySpark, PostgreSQL 16), and infrastructure validation gates (`validate_infra.sh`) | **Outlined Below** |
+| **Phase 1** | [PLAN_PHASE_1.md](./PLAN_PHASE_1.md) | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk | **Completed** |
+| **Phase 2** | [PLAN_PHASE_2.md](./PLAN_PHASE_2.md) | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR, Glue 5.0 PySpark, PostgreSQL 16 with OMOP CDM v5.4 DDL), and infrastructure validation gates (`validate_infra.sh`) | **Completed** |
 | **Phase 3** | *(Upcoming — `PLAN_PHASE_3.md`)* | HealthLake / HAPI FHIR ingestion & S3 export, PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with Athena vocabularies), and Aurora / PostgreSQL 16 loading | **Outlined Below** |
 | **Phase 4** | *(Upcoming — `PLAN_PHASE_4.md`)* | AWS Step Functions + EventBridge orchestration (`iac/` updates) with pre-export FHIR and post-load OMOP validation gates tested locally in LocalStack | **Outlined Below** |
 | **Phase 5** | *(Upcoming — `PLAN_PHASE_5.md`)* | OHDSI DataQualityDashboard (DQD) conformance/plausibility checks and Achilles population characterization | **Outlined Below** |
@@ -60,29 +60,28 @@ flowchart LR
 
 ## Phase 2 Outline: Infrastructure & Local Validation Stack
 
-> *Detailed tasks will be broken out into `PLAN_PHASE_2.md` once Phase 1 is complete.*
+> *See detailed tasks and exit criteria in [PLAN_PHASE_2.md](./PLAN_PHASE_2.md).*
 
 1. **AWS Infrastructure as Code (`iac/`) with Terraform**
-   - Organize modular Terraform definitions for the AWS target stack:
-     - **Storage & Security**: S3 buckets (raw FHIR NDJSON landing, HealthLake export, Glue scripts/staging), KMS encryption, and least-privilege IAM roles/policies.
-     - **Clinical Store**: AWS HealthLake FHIR R4 datastore.
-     - **Transform & Orchestration**: AWS Glue Data Catalog, PySpark ETL job definitions, and Step Functions / EventBridge orchestration.
-     - **Target Warehouse**: Amazon Aurora PostgreSQL cluster configured for OMOP CDM v5.4.
-   - Support clean environment targeting so LocalStack-supported resources (S3, IAM, Step Functions) can be deployed and tested locally while AWS-only/Pro services (HealthLake, Glue, Aurora) are validated statically via Terraform and emulated via Docker containers.
+   - Single root module (`iac/main.tf` + `iac/modules/*`) with `var.enable_aws_only_resources` (`default = true` for AWS/static analysis; set to `false` inside `iac/tests/localstack.tftest.hcl` for LocalStack tests):
+     - **Storage & Security**: S3 buckets (raw FHIR NDJSON landing, HealthLake export, Glue scripts/staging), baseline encryption/public-access blocks, and least-privilege IAM roles/policies (HIPAA CMK KMS, Lake Formation, CloudTrail deferred to Phase 6).
+     - **Clinical Store**: AWS HealthLake FHIR R4 datastore via `aws_cloudformation_stack` (using the existing `hashicorp/aws` provider).
+     - **Transform**: AWS Glue Data Catalog and PySpark ETL job stub (Step Functions & EventBridge Terraform module deferred to Phase 4).
+     - **Target Warehouse**: Amazon Aurora PostgreSQL 16 cluster configured for OMOP CDM v5.4.
 
 2. **Local Pipeline & Validation Stack (`docker-compose.yaml`)**
-   - Define a single `docker-compose.yaml` at the repository root (plus `.dockerignore`) to run and validate the entire pipeline locally:
-     - **LocalStack Community**: Emulates S3, IAM, and Step Functions for Terraform integration tests and local pipeline runs.
+   - Define a single `docker-compose.yaml` at the repository root (plus `.dockerignore` and `.env.example`) with **pinned image tags** (no `:latest`):
+     - **LocalStack Community**: Emulates S3, IAM, and Step Functions (`SERVICES=s3,iam,stepfunctions,sts`) for Terraform integration tests and local pipeline runs.
      - **HAPI FHIR (FHIR R4)**: Local stand-in for AWS HealthLake to ingest and serve Synthea FHIR R4 data.
-     - **AWS Glue PySpark Container** (`amazon/aws-glue-libs`): Local Spark/Glue runtime wired to LocalStack S3 and local PostgreSQL.
-     - **PostgreSQL 16**: Local stand-in for Amazon Aurora PostgreSQL, bootstrapped with OMOP CDM v5.4 DDL scripts.
+     - **AWS Glue 5.0 PySpark Container** (`public.ecr.aws/glue/aws-glue-libs:glue_libs_5.0.0_image_01`, `platform: linux/amd64`): Local Spark 3.5 / Java 17 runtime wired to LocalStack S3 and local PostgreSQL.
+     - **PostgreSQL 16**: Local stand-in for Amazon Aurora PostgreSQL, bootstrapped with pinned OMOP CDM v5.4 table DDL (with PKs/FKs/indexes and `cdm_source` seeding separated into post-load scripts for Phase 3/5).
    - Include container health checks and shared Docker networking so local end-to-end runs mirror AWS data flow.
 
 3. **Infrastructure Validation Gates (`validate_infra.sh` & `setup.sh`)**
-   - Extend `setup.sh` to check IaC/local-stack prerequisites (`docker`, `terraform`, `tflint`, `checkov`, LocalStack CLI/`lstk`).
-   - Reconcile `validate_infra.sh` directory defaults (`iac/` vs. `infra/`) and verify both stages:
-     - **Stage 1 (Static & Security Analysis)**: `terraform fmt -check`, `terraform validate`, `tflint`, and `checkov`.
-     - **Stage 2 (LocalStack & Container Integration Tests)**: `*.tftest.hcl` executed against LocalStack (`lstk tf test`) plus `docker compose` stack smoke tests confirming HAPI FHIR, LocalStack, Glue container, and PostgreSQL 16 are healthy and reachable.
+   - Extend `setup.sh` to verify IaC/local-stack prerequisites (`docker`, `docker compose`, `terraform`, `tflint`, `checkov` via system or `uv`, and `lstk`).
+   - Update `validate_infra.sh` to default to `iac/`, validate `docker compose config -q`, and verify both stages:
+     - **Stage 1 (Static & Security Analysis)**: `terraform fmt -check`, `terraform validate`, `tflint`, and `checkov` (with targeted Phase 6 deferral notes).
+     - **Stage 2 (LocalStack & Container Integration Tests)**: `*.tftest.hcl` executed against LocalStack (`lstk tf test`) plus `docker compose` stack smoke tests confirming HAPI FHIR, LocalStack, Glue 5.0 container, and PostgreSQL 16 are healthy and reachable.
 
 ---
 

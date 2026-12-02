@@ -1,0 +1,28 @@
+# Version control & editor metadata
+.git
+.gitignore
+.DS_Store
+
+# Python virtual environments & caches
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Generated data, Athena vocabularies, and downloaded Java tools
+data/synthea/
+data/athena/
+tools/
+
+# Terraform working directories & state
+iac/.terraform/
+iac/*.tfstate
+iac/*.tfstate.*
+iac/*.tfvars
+
+# Documentation & local secrets
+docs/
+notes/
+.env

@@ -3,7 +3,7 @@
 An end-to-end **HL7 FHIR R4 to OMOP CDM v5.4** clinical data pipeline built as a learning project using AWS managed services in production and a containerized local validation stack.
 
 - **AWS Target Stack**: AWS HealthLake -> Amazon S3 -> AWS Glue (PySpark) -> Amazon Aurora PostgreSQL (OMOP CDM v5.4), orchestrated by AWS Step Functions & EventBridge and hardened with AWS Lake Formation, AWS KMS, and AWS CloudTrail.
-- **Local Validation Stack**: LocalStack Community (S3, IAM, Step Functions, KMS/CloudTrail) + Docker Compose containers for HAPI FHIR (HealthLake stand-in), AWS Glue PySpark (`amazon/aws-glue-libs`), PostgreSQL 16 (Aurora stand-in), and OHDSI R analytics (DQD & Achilles).
+- **Local Validation Stack**: LocalStack Community (S3, IAM, Step Functions, STS) + Docker Compose containers for HAPI FHIR R4 (HealthLake stand-in), AWS Glue 5.0 PySpark (`public.ecr.aws/glue/aws-glue-libs:5`), PostgreSQL 16 (Aurora stand-in with OMOP CDM v5.4 DDL), and OHDSI R analytics (DQD & Achilles in Phase 5).
 
 ---
 
@@ -13,11 +13,12 @@ This project is developed incrementally across six planned phases documented und
 
 - **Master Roadmap**: [PLAN.md](./.agents/skills/executor-agent/references/PLAN.md)
 - **Completed Phase 1 Plan**: [PLAN_PHASE_1.md](./.agents/skills/executor-agent/references/PLAN_PHASE_1.md)
+- **Completed Phase 2 Plan**: [PLAN_PHASE_2.md](./.agents/skills/executor-agent/references/PLAN_PHASE_2.md)
 
 | Phase | Status | Focus |
 | :--- | :--- | :--- |
 | **Phase 1** | **Completed** | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk |
-| **Phase 2** | Upcoming | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack, and infrastructure validation gates (`validate_infra.sh`) |
+| **Phase 2** | **Completed** | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR R4, Glue 5.0 PySpark, PostgreSQL 16 with OMOP CDM v5.4 DDL), and infrastructure validation gates (`validate_infra.sh`) |
 | **Phase 3** | Upcoming | HealthLake / HAPI FHIR ingestion & S3 export, PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with OHDSI Athena vocabularies), and Aurora / PostgreSQL 16 loading |
 | **Phase 4** | Upcoming | AWS Step Functions + EventBridge orchestration (`iac/` updates) with pre-export FHIR and post-load OMOP validation gates |
 | **Phase 5** | Upcoming | OHDSI DataQualityDashboard (DQD) conformance/plausibility checks and Achilles population characterization |
@@ -60,6 +61,37 @@ To open or edit the OHDSI mapping interactively:
 - [synthea_to_omop_v54.json.gz](./docs/ohdsi/synthea_to_omop_v54.json.gz) — Editable Rabbit-in-a-Hat OMOP CDM v5.4 mapping project
 - [etl_spec.docx](./docs/ohdsi/etl_spec.docx) — Exported Rabbit-in-a-Hat ETL specification document
 
+---
+
+## Phase 2: Infrastructure & Local Validation Stack
+
+### Additional Prerequisites
+- **Docker Desktop** (with Compose v2)
+- **Terraform** (`>= 1.10, < 2.0`), **TFLint**, **LocalStack CLI (`lstk`)**, and **Checkov** (pinned and run automatically via `uvx` on Python 3.12)
+- Run `./setup.sh` to verify all Phase 1 and Phase 2 tools in one command.
+
+### Running & Validating the Local Stack
+
+```bash
+# 1. Start the pinned local validation stack (LocalStack, HAPI FHIR R4, PostgreSQL 16 + OMOP CDM v5.4 DDL, Glue 5.0 PySpark)
+docker compose up -d --wait
+
+# 2. Run Stage 1 (Compose config, terraform fmt/validate, tflint, checkov)
+#    and Stage 2 (LocalStack Terraform integration tests via lstk tf test + live container smoke tests)
+./validate_infra.sh iac
+
+# 3. Tear down local containers when finished (add -v to reset the PostgreSQL data volume)
+docker compose down
+```
+
+### Phase 2 Deliverables & Safeguards
+- **Modular AWS Terraform IaC (`iac/`)**: Single root module (`iac/main.tf`) composing LocalStack-compatible modules (`storage`, `iam`) and AWS-only modules (`networking`, `healthlake` via CloudFormation, `glue`, `aurora`) gated by `var.enable_aws_only_resources` (default `true`; overridden to `false` in `iac/tests/localstack.tftest.hcl`).
+- **Workstation Fail-Closed & CI/CD Separation**: `iac/variables.tf` defaults `allowed_account_ids = ["000000000000"]` (LocalStack's fixed account ID) so accidental local runs cannot target a live AWS account. PR/push validation runs offline/locally via [.github/workflows/ci.yml](./.github/workflows/ci.yml), while live AWS `plan`/`apply`/`destroy` runs exclusively via [.github/workflows/deploy-aws.yml](./.github/workflows/deploy-aws.yml) using GitHub OIDC and a CI-injected remote S3 backend.
+- **OMOP CDM v5.4 SQL Bootstrap (`sql/omop_cdm_v54/`)**: Creates `cdm` and `results` schemas and loads vendored OHDSI `CommonDataModel` v5.4.1 PostgreSQL table DDL on container startup, with deferred PKs, FKs, indexes, and `cdm_source` metadata seeding under `sql/omop_cdm_v54/post_load/` for Phase 3/5.
+- **Deferred HIPAA Controls**: Phase 6-deferred Checkov skips (KMS CMKs, Lake Formation, CloudTrail, VPC Flow Logs, Aurora SSL/audit hardening) are explicitly annotated inline and tracked in [notes/004-phase-2-deferred-hipaa-and-infra.md](./notes/004-phase-2-deferred-hipaa-and-infra.md).
+
+---
+
 ### Agent-Assisted Execution & Review
 
 Each phase follows a two-step **Executor -> Critic** workflow defined in `.agents/skills/`:
@@ -81,9 +113,12 @@ The `notes/` directory serves as an informal engineering journal (almost like a 
 - `scripts/` — Bash runners for Java-based tools (`generate_synthea.sh`, `run_whiterabbit.sh`)
 - `docs/ohdsi/` — WhiteRabbit scan report, profiling notes, FHIR R4 crosswalk, and Rabbit-in-a-Hat mapping artifacts
 - `src/` — Python & PySpark pipeline code (`health_it_pipeline`)
-- `tests/` — Automated unit, data integrity, and integration tests (`pytest`)
-- `iac/` — Terraform infrastructure definitions for AWS & LocalStack validation
-- `data/` — Local synthetic data workspace (`data/synthea/` is gitignored)
+- `tests/` — Automated unit, data integrity, and live local stack smoke tests (`pytest`, `@pytest.mark.infra`)
+- `iac/` — Modular Terraform infrastructure definitions (`modules/`, `tests/localstack.tftest.hcl`) for AWS & LocalStack validation
+- `sql/omop_cdm_v54/` — Vendored OHDSI OMOP CDM v5.4.1 PostgreSQL DDL (`01_create_schemas.sql`, `02_omop_cdm_v54_ddl.sql`) and deferred `post_load/` constraints/indexes/seeding
+- `docker-compose.yaml` / `.env.example` — Pinned local validation stack (LocalStack, HAPI FHIR R4, PostgreSQL 16, AWS Glue 5.0 PySpark)
+- `.github/workflows/` — CI local-stack validation (`ci.yml`) and OIDC-gated live AWS deployment (`deploy-aws.yml`)
+- `data/` — Local synthetic data & vocabulary workspace (`data/synthea/` and `data/athena/` are gitignored)
 - `tools/` — Downloaded, checksum-verified Java binaries (`synthea`, `WhiteRabbit`; gitignored)
 - `notes/` — Running project journal / miscellaneous notes during execution
 - `.agents/skills/` — `executor-agent` (with `references/PLAN*.md`) and `critic-agent` skill definitions

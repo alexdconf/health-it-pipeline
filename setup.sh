@@ -129,4 +129,68 @@ if [[ ! -x "${WHITERABBIT_DIR}/bin/whiteRabbit" || ! -x "${WHITERABBIT_DIR}/bin/
 fi
 echo "OK: ${WHITERABBIT_DIR}/bin/whiteRabbit & rabbitInAHat"
 
+echo "=== 4. Checking Phase 2 Infrastructure & Container Tools ==="
+if ! command -v docker >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+Error: docker is not installed or not on PATH.
+Install Docker Desktop (macOS):
+  brew install --cask docker
+EOF
+  exit 1
+fi
+if ! docker compose version >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+Error: 'docker compose' plugin is not available.
+Install or update Docker Desktop (macOS) so Compose v2 is enabled:
+  brew install --cask docker
+EOF
+  exit 1
+fi
+echo "OK: $(docker --version)"
+echo "OK: $(docker compose version)"
+
+if ! command -v terraform >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+Error: terraform is not installed or not on PATH.
+Install Terraform (macOS/Homebrew):
+  brew tap hashicorp/tap
+  brew install hashicorp/tap/terraform
+EOF
+  exit 1
+fi
+echo "OK: $(terraform version | head -n 1)"
+
+if ! command -v tflint >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+Error: tflint is not installed or not on PATH.
+Install TFLint (macOS/Homebrew):
+  brew install tflint
+EOF
+  exit 1
+fi
+echo "OK: $(tflint --version | head -n 1)"
+
+if ! command -v uvx >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+Error: uvx is not installed or not on PATH (required for pinned Checkov & Semgrep).
+Install uv (macOS/Linux):
+  brew install uv
+  # or: curl -LsSf https://astral.sh/uv/install.sh | sh
+EOF
+  exit 1
+fi
+CHECKOV_VERSION="$(uvx --python 3.12 --from "checkov==3.4.11" checkov --version 2>&1 | head -n 1)"
+echo "OK: checkov ${CHECKOV_VERSION} (uvx, Python 3.12)"
+
+if ! command -v lstk >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+Error: lstk (LocalStack CLI) is not installed or not on PATH.
+Install LocalStack CLI:
+  npm install -g @localstack/lstk
+  # or: brew install localstack/tap/lstk
+EOF
+  exit 1
+fi
+echo "OK: $(lstk --version | head -n 1)"
+
 echo "=== Preflight Complete ==="
