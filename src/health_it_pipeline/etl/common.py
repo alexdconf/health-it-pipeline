@@ -100,7 +100,7 @@ def create_spark_session(
 
 def normalize_s3_path(path: str) -> str:
     """Normalize s3:// URIs to s3a:// for Spark S3A compatibility when S3_ENDPOINT_URL is set."""
-    if path.startswith("s3://"):
+    if path.startswith("s3://") and os.environ.get("S3_ENDPOINT_URL"):
         return "s3a://" + path[len("s3://") :]
     return path
 
@@ -148,20 +148,31 @@ def read_fhir_ndjson(
     input_prefix: str,
     resource_type: str,
 ) -> DataFrame | None:
-    """Read `<ResourceType>.ndjson` and `<ResourceType>.*.ndjson`, returning None if absent.
+    """Read `<ResourceType>.ndjson`, dotted, underscored, or HealthLake hyphenated NDJSON files.
 
-    Avoids prefix collisions such as `Practitioner*` matching `PractitionerRole` or
-    `Medication*` matching `MedicationRequest`/`MedicationAdministration`.
+    Returns None if absent. Avoids prefix collisions such as `Practitioner*` matching
+    `PractitionerRole` or `Medication*` matching `MedicationRequest`/`MedicationAdministration`.
     """
     clean_prefix = input_prefix.rstrip("/")
     if not clean_prefix.startswith(("s3://", "s3a://", "file://")):
         local_dir = Path(clean_prefix)
         exact = local_dir / f"{resource_type}.ndjson"
+        seen: set[Path] = set()
         matches: list[Path] = []
+        candidates: list[Path] = []
         if exact.exists():
-            matches.append(exact)
-        matches.extend(sorted(local_dir.glob(f"{resource_type}.*.ndjson")))
-        matches.extend(sorted(local_dir.glob(f"{resource_type}_*.ndjson")))
+            candidates.append(exact)
+        for pattern in (
+            f"{resource_type}.*.ndjson",
+            f"{resource_type}_*.ndjson",
+            f"{resource_type}-*.ndjson",
+            f"*/{resource_type}-*.ndjson",
+        ):
+            candidates.extend(sorted(local_dir.glob(pattern)))
+        for p in candidates:
+            if p not in seen:
+                seen.add(p)
+                matches.append(p)
         if not matches:
             return None
         df = spark.read.json([str(p) for p in matches])
@@ -178,6 +189,8 @@ def read_fhir_ndjson(
         f"{s3_prefix}/{resource_type}.ndjson",
         f"{s3_prefix}/{resource_type}.*.ndjson",
         f"{s3_prefix}/{resource_type}_*.ndjson",
+        f"{s3_prefix}/{resource_type}-*.ndjson",
+        f"{s3_prefix}/*/{resource_type}-*.ndjson",
     )
     dfs: list[DataFrame] = []
     for pattern in candidate_globs:
@@ -331,7 +344,14 @@ def build_vocab_lookup(
         F.col("invalid_reason").alias("src_invalid_reason"),
     )
 
-    rel = concept_relationship_df.select(
+    rel_filtered = concept_relationship_df
+    if "relationship_id" in rel_filtered.columns:
+        rel_filtered = rel_filtered.filter(F.col("relationship_id") == F.lit("Maps to"))
+    if "invalid_reason" in rel_filtered.columns:
+        rel_filtered = rel_filtered.filter(
+            F.col("invalid_reason").isNull() | (F.trim(F.col("invalid_reason")) == "")
+        )
+    rel = rel_filtered.select(
         F.col("concept_id_1").cast("int").alias("concept_id_1"),
         F.col("concept_id_2").cast("int").alias("concept_id_2"),
     )

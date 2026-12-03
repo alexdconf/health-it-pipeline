@@ -37,10 +37,17 @@ resource "aws_glue_job" "fhir_to_omop" {
     "--enable-metrics"                   = "true"
     "--TempDir"                          = "s3://${var.glue_assets_bucket}/temp/"
     "--extra-py-files"                   = "s3://${var.glue_assets_bucket}/scripts/health_it_pipeline.zip"
-    "--s3-input-path"                    = "s3://${var.healthlake_export_bucket}/export/latest/"
-    "--s3-vocab-path"                    = "s3://${var.glue_assets_bucket}/vocab/"
-    "--jdbc-url"                         = "jdbc:postgresql://${var.aurora_cluster_endpoint}:5432/${var.aurora_database_name}"
-    "--db-secret-arn"                    = var.aurora_master_secret_arn
+    "--extra-files" = join(",", [
+      "s3://${var.glue_assets_bucket}/sql/omop_cdm_v54/post_load/drop_constraints_for_refresh.sql",
+      "s3://${var.glue_assets_bucket}/sql/omop_cdm_v54/post_load/omop_cdm_v54_primary_keys.sql",
+      "s3://${var.glue_assets_bucket}/sql/omop_cdm_v54/post_load/omop_cdm_v54_constraints.sql",
+      "s3://${var.glue_assets_bucket}/sql/omop_cdm_v54/post_load/omop_cdm_v54_indices.sql",
+    ])
+    "--sql-dir"       = "."
+    "--s3-input-path" = "s3://${var.healthlake_export_bucket}/export/latest/"
+    "--s3-vocab-path" = "s3://${var.glue_assets_bucket}/vocab/"
+    "--jdbc-url"      = "jdbc:postgresql://${var.aurora_cluster_endpoint}:5432/${var.aurora_database_name}"
+    "--db-secret-arn" = var.aurora_master_secret_arn
   }
 
   execution_property {

@@ -11,17 +11,26 @@ from typing import Any
 
 import pytest
 from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
-from health_it_pipeline.etl.common import create_spark_session
+from health_it_pipeline.etl.common import (
+    build_vocab_lookup,
+    create_spark_session,
+    normalize_s3_path,
+    read_fhir_ndjson,
+    truncate_zip_safe_harbor,
+)
 from health_it_pipeline.etl.fhir_to_omop import transform_fhir_to_omop
-from health_it_pipeline.etl.loader import resolve_db_credentials
+from health_it_pipeline.etl.loader import resolve_db_credentials, resolve_sql_script_path
 from health_it_pipeline.vocab import build_vocab_parquet_files
 
 FIXTURE_FHIR_DIR = Path(__file__).parent / "fixtures" / "fhir"
 FIXTURE_ATHENA_DIR = Path(__file__).parent / "fixtures" / "athena"
 
 FORBIDDEN_PHI_TOKENS: tuple[str, ...] = (
+    "pat-001",
+    "pat-002",
     "Smith",
     "Alice",
     "Jones",
@@ -35,6 +44,47 @@ FORBIDDEN_PHI_TOKENS: tuple[str, ...] = (
     "02115",
     "94107",
 )
+
+# Natural-key columns per table used to assert (natural_key -> surrogate_id) stability across runs
+TABLE_NATURAL_KEYS: dict[str, tuple[str, ...]] = {
+    "cdm.location": ("city", "state", "zip"),
+    "cdm.care_site": ("care_site_source_value",),
+    "cdm.provider": ("npi", "provider_source_value"),
+    "cdm.person": ("gender_concept_id", "year_of_birth", "month_of_birth", "day_of_birth"),
+    "etl_crosswalk.person_id_map": ("fhir_patient_id",),
+    "cdm.death": ("person_id", "death_date"),
+    "cdm.observation_period": (
+        "person_id",
+        "observation_period_start_date",
+        "observation_period_end_date",
+    ),
+    "cdm.visit_occurrence": (
+        "person_id",
+        "visit_concept_id",
+        "visit_start_date",
+        "visit_source_value",
+    ),
+    "cdm.visit_detail": ("person_id", "visit_occurrence_id", "visit_detail_start_date"),
+    "cdm.condition_occurrence": (
+        "person_id",
+        "condition_source_value",
+        "condition_start_date",
+    ),
+    "cdm.drug_exposure": (
+        "person_id",
+        "drug_source_value",
+        "drug_type_concept_id",
+        "drug_exposure_start_date",
+    ),
+    "cdm.procedure_occurrence": ("person_id", "procedure_source_value", "procedure_date"),
+    "cdm.measurement": ("person_id", "measurement_source_value", "measurement_date"),
+    "cdm.observation": ("person_id", "observation_source_value", "observation_date"),
+    "cdm.payer_plan_period": (
+        "person_id",
+        "payer_source_value",
+        "payer_plan_period_start_date",
+    ),
+}
 
 TABLE_PRIMARY_KEYS: dict[str, str] = {
     "cdm.location": "location_id",
@@ -158,10 +208,21 @@ def test_surrogate_keys_are_deterministic_positive_32bit_ints(
     second_run = transform_fhir_to_omop(spark, str(FIXTURE_FHIR_DIR), str(FIXTURE_ATHENA_DIR))
 
     for table_name, pk_col in TABLE_PRIMARY_KEYS.items():
-        ids_1 = sorted(r[pk_col] for r in omop_tables[table_name].select(pk_col).collect())
-        ids_2 = sorted(r[pk_col] for r in second_run[table_name].select(pk_col).collect())
-        assert ids_1, f"Expected non-empty primary keys for {table_name}"
-        assert ids_1 == ids_2, f"Non-deterministic {pk_col} in {table_name}"
+        nat_cols = TABLE_NATURAL_KEYS[table_name]
+        select_cols = list(dict.fromkeys([*nat_cols, pk_col]))
+        pairs_1 = sorted(
+            (tuple(r[c] for c in nat_cols), r[pk_col])
+            for r in omop_tables[table_name].select(*select_cols).collect()
+        )
+        pairs_2 = sorted(
+            (tuple(r[c] for c in nat_cols), r[pk_col])
+            for r in second_run[table_name].select(*select_cols).collect()
+        )
+        assert pairs_1, f"Expected non-empty primary keys for {table_name}"
+        assert pairs_1 == pairs_2, (
+            f"Non-deterministic (natural_key -> {pk_col}) mapping in {table_name}"
+        )
+        ids_1 = [pk for _, pk in pairs_1]
         assert len(ids_1) == len(set(ids_1)), f"Duplicate {pk_col} in {table_name}"
         for key_val in ids_1:
             assert isinstance(key_val, int)
@@ -208,6 +269,9 @@ def test_condition_maps_to_invalid_and_icd10_fallback(omop_tables: dict[str, Dat
         "DEP-SRC-001",
         "FANOUT-001",
         "CLASS-001",
+        "DUP-CODE-001",
+        "STD-NOMAP-001",
+        "NONSTD-NOMAP-001",
     }
     # All fixture conditions reference valid visits
     assert all(r["visit_occurrence_id"] in valid_visit_ids for r in conditions.values())
@@ -222,16 +286,25 @@ def test_condition_maps_to_invalid_and_icd10_fallback(omop_tables: dict[str, Dat
     assert conditions["E11.9"]["condition_source_concept_id"] == 1567956
     assert conditions["E11.9"]["condition_concept_id"] == 201826
     # Deprecated standard concept (invalid_reason='D') MUST NOT be selected -> 0
-    assert conditions["DEP-STD-001"]["condition_source_concept_id"] == 4000002
+    assert conditions["DEP-STD-001"]["condition_source_concept_id"] == 2000000002
     assert conditions["DEP-STD-001"]["condition_concept_id"] == 0
     # Deprecated source concept mapped via active 'Maps to' -> valid active standard 201826
-    assert conditions["DEP-SRC-001"]["condition_source_concept_id"] == 4000003
+    assert conditions["DEP-SRC-001"]["condition_source_concept_id"] == 2000000003
     assert conditions["DEP-SRC-001"]["condition_concept_id"] == 201826
     # One-to-many 'Maps to' fan-out deterministically selects lowest standard_concept_id (201826)
     assert conditions["FANOUT-001"]["condition_concept_id"] == 201826
     # Classification concept (standard_concept='C') is not standard -> 0
-    assert conditions["CLASS-001"]["condition_source_concept_id"] == 4000001
+    assert conditions["CLASS-001"]["condition_source_concept_id"] == 2000000001
     assert conditions["CLASS-001"]["condition_concept_id"] == 0
+    # Duplicate (vocabulary_id, concept_code): active row (2000000006 -> 320128) beats deprecated
+    assert conditions["DUP-CODE-001"]["condition_source_concept_id"] == 2000000006
+    assert conditions["DUP-CODE-001"]["condition_concept_id"] == 320128
+    # Active standard concept with NO self-'Maps to' row falls back to source_concept_id
+    assert conditions["STD-NOMAP-001"]["condition_source_concept_id"] == 2000000007
+    assert conditions["STD-NOMAP-001"]["condition_concept_id"] == 2000000007
+    # Non-standard source concept with NO 'Maps to' row preserves source_concept_id, standard=0
+    assert conditions["NONSTD-NOMAP-001"]["condition_source_concept_id"] == 2000000008
+    assert conditions["NONSTD-NOMAP-001"]["condition_concept_id"] == 0
     # Unmapped code -> concept_id = 0, source_value preserved
     assert conditions["999999999"]["condition_concept_id"] == 0
     assert conditions["999999999"]["condition_source_concept_id"] == 0
@@ -271,8 +344,8 @@ def test_observation_component_explosion_and_domain_routing(
     measurements = {
         r["measurement_source_value"]: r for r in omop_tables["cdm.measurement"].collect()
     }
-    # BP panel (8480-6, 8462-4) + HbA1c (4548-4) + unmapped numeric fallback (99999-1)
-    assert set(measurements.keys()) == {"8480-6", "8462-4", "4548-4", "99999-1"}
+    # BP panel (8480-6, 8462-4), HbA1c (4548-4), unmapped numeric (99999-1), cross-domain XDOM-001
+    assert set(measurements.keys()) == {"8480-6", "8462-4", "4548-4", "99999-1", "XDOM-001"}
     assert measurements["8480-6"]["measurement_concept_id"] == 3004249
     assert measurements["8480-6"]["value_as_number"] == 128.0
     assert measurements["8480-6"]["unit_concept_id"] == 8876
@@ -283,12 +356,15 @@ def test_observation_component_explosion_and_domain_routing(
     # Unmapped numeric observation routes to measurement with concept_id = 0
     assert measurements["99999-1"]["measurement_concept_id"] == 0
     assert measurements["99999-1"]["value_as_number"] == 42.5
+    # Cross-domain 'Maps to': Observation-domain source (2000000009) -> Measurement target (3025315)
+    assert measurements["XDOM-001"]["measurement_source_concept_id"] == 2000000009
+    assert measurements["XDOM-001"]["measurement_concept_id"] == 3025315
 
     observations = {
         r["observation_source_value"]: r for r in omop_tables["cdm.observation"].collect()
     }
-    # Tobacco smoking status (72166-2) + AllergyIntolerance (91935009) + unmapped text (99999-2)
-    assert set(observations.keys()) == {"72166-2", "91935009", "99999-2"}
+    # Tobacco (72166-2) + Allergy (91935009) + unmapped text (99999-2) + numeric Obs (OBS-NUM-001)
+    assert set(observations.keys()) == {"72166-2", "91935009", "99999-2", "OBS-NUM-001"}
     assert observations["72166-2"]["observation_concept_id"] == 40766945
     assert observations["72166-2"]["value_as_concept_id"] == 40766929
     assert observations["72166-2"]["visit_occurrence_id"] is None
@@ -296,6 +372,9 @@ def test_observation_component_explosion_and_domain_routing(
     assert observations["99999-2"]["observation_concept_id"] == 0
     assert observations["99999-2"]["value_as_string"] == "Patient reports good sleep"
     assert observations["99999-2"]["visit_occurrence_id"] in valid_visit_ids
+    # Known Observation-domain concept with numeric valueQuantity stays in cdm.observation
+    assert observations["OBS-NUM-001"]["observation_concept_id"] == 2000000010
+    assert observations["OBS-NUM-001"]["value_as_number"] == 7.0
 
 
 def test_procedures_payers_and_observation_period_clamping(
@@ -398,3 +477,176 @@ def test_resolve_db_credentials_from_mocked_secrets_manager() -> None:
     assert creds.jdbc_url == "jdbc:postgresql://aurora.internal:5432/omop"
     assert creds.user == "omop_admin"
     assert creds.password == "ephemeral-test-value"
+
+
+def test_build_vocab_lookup_defensively_filters_unfiltered_relationships(
+    spark: SparkSession,
+) -> None:
+    """Verify build_vocab_lookup filters non-'Maps to' and invalid relationships even on raw DF."""
+    concept_schema = T.StructType(
+        [
+            T.StructField("concept_id", T.IntegerType(), False),
+            T.StructField("domain_id", T.StringType(), False),
+            T.StructField("vocabulary_id", T.StringType(), False),
+            T.StructField("standard_concept", T.StringType(), True),
+            T.StructField("concept_code", T.StringType(), False),
+            T.StructField("invalid_reason", T.StringType(), True),
+        ]
+    )
+    concept_df = spark.createDataFrame(
+        [
+            (1569171, "Condition", "ICD10CM", None, "I10", None),
+            (320128, "Condition", "SNOMED", "S", "59621000", None),
+            (201826, "Condition", "SNOMED", "S", "44054006", None),
+        ],
+        schema=concept_schema,
+    )
+    rel_schema = T.StructType(
+        [
+            T.StructField("concept_id_1", T.IntegerType(), False),
+            T.StructField("concept_id_2", T.IntegerType(), False),
+            T.StructField("relationship_id", T.StringType(), False),
+            T.StructField("invalid_reason", T.StringType(), True),
+        ]
+    )
+    unfiltered_rel_df = spark.createDataFrame(
+        [
+            (1569171, 201826, "Maps to", "D"),  # Deprecated decoy (lower target ID)
+            (1569171, 201826, "Is a", None),  # Wrong relationship_id decoy
+            (1569171, 320128, "Maps to", None),  # Only valid active 'Maps to'
+        ],
+        schema=rel_schema,
+    )
+    lookup = build_vocab_lookup(concept_df, unfiltered_rel_df)
+    rows = {
+        (r["vocabulary_id"], r["concept_code"]): r["standard_concept_id"]
+        for r in lookup.collect()
+    }
+    assert rows[("ICD10CM", "I10")] == 320128
+
+
+def test_read_fhir_ndjson_handles_healthlake_hyphenated_and_nested_files(
+    spark: SparkSession,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "Patient-0.ndjson").write_text(
+        '{"resourceType":"Patient","id":"hl-pat-1"}\n', encoding="utf-8"
+    )
+    nested_job = tmp_path / "ds-123-FHIR_EXPORT-job-1"
+    nested_job.mkdir()
+    (nested_job / "Patient-1.ndjson").write_text(
+        '{"resourceType":"Patient","id":"hl-pat-2"}\n', encoding="utf-8"
+    )
+    # Prefix-collision guard: PractitionerRole-0.ndjson must NOT match Practitioner
+    (tmp_path / "PractitionerRole-0.ndjson").write_text(
+        '{"resourceType":"PractitionerRole","id":"role-99"}\n', encoding="utf-8"
+    )
+
+    patients = read_fhir_ndjson(spark, str(tmp_path), "Patient")
+    assert patients is not None
+    assert {r["id"] for r in patients.select("id").collect()} == {"hl-pat-1", "hl-pat-2"}
+    assert read_fhir_ndjson(spark, str(tmp_path), "Practitioner") is None
+
+
+def test_normalize_s3_path_respects_s3_endpoint_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("S3_ENDPOINT_URL", raising=False)
+    assert normalize_s3_path("s3://my-bucket/export/") == "s3://my-bucket/export/"
+    monkeypatch.setenv("S3_ENDPOINT_URL", "http://localstack:4566")
+    assert normalize_s3_path("s3://my-bucket/export/") == "s3a://my-bucket/export/"
+    assert normalize_s3_path("s3a://my-bucket/export/") == "s3a://my-bucket/export/"
+
+
+def test_resolve_sql_script_path_nested_flat_and_missing(tmp_path: Path) -> None:
+    # Nested sql_dir/post_load/<file>
+    nested_dir = tmp_path / "nested" / "post_load"
+    nested_dir.mkdir(parents=True)
+    nested_file = nested_dir / "drop_constraints_for_refresh.sql"
+    nested_file.write_text("-- nested", encoding="utf-8")
+    assert (
+        resolve_sql_script_path(tmp_path / "nested", "drop_constraints_for_refresh.sql")
+        == nested_file
+    )
+
+    # Flat sql_dir/<file> (AWS Glue --extra-files downloaded into driver working directory)
+    flat_dir = tmp_path / "flat"
+    flat_dir.mkdir()
+    flat_file = flat_dir / "omop_cdm_v54_primary_keys.sql"
+    flat_file.write_text("-- flat", encoding="utf-8")
+    assert resolve_sql_script_path(flat_dir, "omop_cdm_v54_primary_keys.sql") == flat_file
+
+    # Missing file raises FileNotFoundError
+    with pytest.raises(FileNotFoundError, match="SQL script not found"):
+        resolve_sql_script_path(tmp_path / "empty", "nonexistent.sql")
+
+
+def test_truncate_zip_safe_harbor_edge_cases(spark: SparkSession) -> None:
+    df = spark.createDataFrame(
+        [
+            ("02115",),
+            ("02115-1234",),
+            ("941",),
+            ("12",),
+            ("ABCDE",),
+            ("",),
+            (None,),
+        ],
+        schema=T.StructType([T.StructField("raw_zip", T.StringType(), True)]),
+    )
+    results = [
+        (r["raw_zip"], r["zip3"])
+        for r in df.select("raw_zip", truncate_zip_safe_harbor(F.col("raw_zip")).alias("zip3"))
+        .collect()
+    ]
+    assert results == [
+        ("02115", "021"),
+        ("02115-1234", "021"),
+        ("941", "941"),
+        ("12", None),
+        ("ABCDE", None),
+        ("", None),
+        (None, None),
+    ]
+
+
+def test_missing_optional_files_and_zero_event_observation_period_fallback(
+    spark: SparkSession,
+    tmp_path: Path,
+) -> None:
+    """When only Patient.ndjson exists, optional tables are empty and observation_period
+    falls back to birth_date -> birth_date."""
+    (tmp_path / "Patient.ndjson").write_text(
+        json.dumps(
+            {
+                "resourceType": "Patient",
+                "id": "pat-zero-events",
+                "gender": "female",
+                "birthDate": "1992-08-20",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    tables = transform_fhir_to_omop(spark, str(tmp_path), str(FIXTURE_ATHENA_DIR))
+
+    assert tables["cdm.person"].count() == 1
+    assert tables["etl_crosswalk.person_id_map"].count() == 1
+    for empty_table in (
+        "cdm.location",
+        "cdm.care_site",
+        "cdm.provider",
+        "cdm.death",
+        "cdm.visit_occurrence",
+        "cdm.visit_detail",
+        "cdm.condition_occurrence",
+        "cdm.drug_exposure",
+        "cdm.procedure_occurrence",
+        "cdm.measurement",
+        "cdm.observation",
+        "cdm.payer_plan_period",
+    ):
+        assert tables[empty_table].count() == 0, f"Expected 0 rows in {empty_table}"
+
+    obs_periods = tables["cdm.observation_period"].collect()
+    assert len(obs_periods) == 1
+    assert obs_periods[0]["observation_period_start_date"] == datetime.date(1992, 8, 20)
+    assert obs_periods[0]["observation_period_end_date"] == datetime.date(1992, 8, 20)

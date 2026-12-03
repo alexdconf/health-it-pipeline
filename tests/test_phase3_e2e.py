@@ -114,11 +114,34 @@ def test_phase3_end_to_end_pipeline_safe_harbor_and_idempotency() -> None:
         for table_name, count in first_counts.items():
             assert count > 0, f"Expected non-zero rows in {table_name}, got {count}"
 
+        # Bounded cohort requested --max-patients 10
+        expected_patients = min(
+            10,
+            sum(
+                1
+                for line in patient_ndjson.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ),
+        )
+        assert first_counts["cdm.person"] == expected_patients
         assert first_counts["cdm.person"] == first_counts["etl_crosswalk.person_id_map"]
         assert first_counts["cdm.person"] == first_counts["cdm.observation_period"]
         assert first_counts["cdm.visit_occurrence"] == first_counts["cdm.visit_detail"]
 
         with conn.cursor() as cur:
+            # Verify Athena fixture loaded cleanly into cdm.concept, including unescaped-quote row
+            cur.execute("SELECT concept_name FROM cdm.concept WHERE concept_id = 1596977")
+            quote_row = cur.fetchone()
+            assert quote_row is not None
+            assert '"Regular"' in str(quote_row[0])
+
+            # Capture key-level crosswalk mapping for idempotency verification
+            cur.execute(
+                "SELECT person_id, fhir_patient_id "
+                "FROM etl_crosswalk.person_id_map ORDER BY person_id"
+            )
+            first_person_map = cur.fetchall()
+
             # Verify OHDSI PKs and FKs from post_load/ are active
             cur.execute(
                 "SELECT COUNT(*) FROM pg_constraint "
@@ -171,4 +194,13 @@ def test_phase3_end_to_end_pipeline_safe_harbor_and_idempotency() -> None:
         second_counts = _query_row_counts(conn)
         assert second_counts == first_counts, (
             f"ETL re-run is not idempotent:\n  first={first_counts}\n  second={second_counts}"
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT person_id, fhir_patient_id "
+                "FROM etl_crosswalk.person_id_map ORDER BY person_id"
+            )
+            second_person_map = cur.fetchall()
+        assert second_person_map == first_person_map, (
+            "person_id_map (person_id, fhir_patient_id) mappings changed across ETL re-run"
         )

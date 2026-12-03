@@ -103,6 +103,19 @@ def _open_jdbc_connection(spark: SparkSession, creds: DbCredentials) -> Any:
     return jvm.java.sql.DriverManager.getConnection(creds.jdbc_url, creds.user, creds.password)
 
 
+def resolve_sql_script_path(sql_dir: Path, filename: str) -> Path:
+    """Resolve a post-load SQL script across local repo layout and flat AWS Glue --extra-files."""
+    candidates = (
+        sql_dir / "post_load" / filename,
+        sql_dir / filename,
+        Path.cwd() / filename,
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(f"SQL script not found: {candidates[0]}")
+
+
 def execute_sql_script(spark: SparkSession, creds: DbCredentials, sql_path: Path) -> None:
     """Execute a SQL script file against PostgreSQL via JVM JDBC."""
     if not sql_path.exists():
@@ -196,10 +209,12 @@ def load_omop_tables_to_postgres(
     skip_post_load: bool = False,
 ) -> dict[str, Any]:
     """Perform an idempotent full-refresh JDBC load of all OMOP CDM v5.4 tables."""
-    post_load_dir = sql_dir / "post_load"
-
     # 1. Pre-load: drop constraints/indexes & truncate clinical + crosswalk tables
-    execute_sql_script(spark, creds, post_load_dir / "drop_constraints_for_refresh.sql")
+    execute_sql_script(
+        spark,
+        creds,
+        resolve_sql_script_path(sql_dir, "drop_constraints_for_refresh.sql"),
+    )
 
     # 2. Referential-order JDBC append writes
     row_counts: dict[str, int] = {}
@@ -233,7 +248,7 @@ def load_omop_tables_to_postgres(
         # 3. Seed cdm_source & apply OHDSI primary keys, foreign key constraints, and indexes
         vocab_version = seed_cdm_source_via_jdbc(spark, creds)
         for filename in POST_LOAD_SQL_FILES:
-            execute_sql_script(spark, creds, post_load_dir / filename)
+            execute_sql_script(spark, creds, resolve_sql_script_path(sql_dir, filename))
 
     return {
         "row_counts": row_counts,

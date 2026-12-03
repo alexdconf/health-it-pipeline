@@ -11,11 +11,13 @@ import pytest
 
 from health_it_pipeline.config import AwsHealthLakeConfig, HapiFhirConfig, S3Config
 from health_it_pipeline.fhir_io import (
+    _sanitize_resource_for_hapi,
     build_transaction_bundles,
     run_aws_healthlake_import_export,
     run_local_hapi_export,
     select_bounded_cohort,
     sync_local_fhir_direct_to_s3,
+    trigger_and_download_hapi_export,
 )
 
 FIXTURE_FHIR_DIR = Path(__file__).parent / "fixtures" / "fhir"
@@ -164,30 +166,50 @@ def test_sync_local_fhir_direct_to_s3() -> None:
 
 
 class _FakeHealthLakeClient:
-    def __init__(self, *, fail_export: bool = False) -> None:
-        self.fail_export = fail_export
+    def __init__(
+        self,
+        *,
+        import_terminal_status: str = "COMPLETED",
+        export_terminal_status: str = "COMPLETED",
+    ) -> None:
+        self.import_terminal_status = import_terminal_status
+        self.export_terminal_status = export_terminal_status
         self.import_calls = 0
         self.export_calls = 0
+        self.start_import_kwargs: dict[str, Any] | None = None
+        self.start_export_kwargs: dict[str, Any] | None = None
+        self.describe_import_kwargs: list[dict[str, Any]] = []
+        self.describe_export_kwargs: list[dict[str, Any]] = []
 
-    def start_fhir_import_job(self, **_kwargs: Any) -> dict[str, Any]:
+    def start_fhir_import_job(self, **kwargs: Any) -> dict[str, Any]:
+        self.start_import_kwargs = kwargs
         return {"JobId": "imp-1"}
 
-    def describe_fhir_import_job(self, **_kwargs: Any) -> dict[str, Any]:
+    def describe_fhir_import_job(self, **kwargs: Any) -> dict[str, Any]:
+        self.describe_import_kwargs.append(kwargs)
         self.import_calls += 1
-        status = "IN_PROGRESS" if self.import_calls == 1 else "COMPLETED"
-        return {"ImportJobProperties": {"JobId": "imp-1", "JobStatus": status}}
+        status = "IN_PROGRESS" if self.import_calls == 1 else self.import_terminal_status
+        return {
+            "ImportJobProperties": {
+                "JobId": "imp-1",
+                "JobStatus": status,
+                "Message": "Synthetic import error" if status != "COMPLETED" else "",
+            }
+        }
 
-    def start_fhir_export_job(self, **_kwargs: Any) -> dict[str, Any]:
+    def start_fhir_export_job(self, **kwargs: Any) -> dict[str, Any]:
+        self.start_export_kwargs = kwargs
         return {"JobId": "exp-1"}
 
-    def describe_fhir_export_job(self, **_kwargs: Any) -> dict[str, Any]:
+    def describe_fhir_export_job(self, **kwargs: Any) -> dict[str, Any]:
+        self.describe_export_kwargs.append(kwargs)
         self.export_calls += 1
-        status = "FAILED" if self.fail_export else "COMPLETED"
+        status = self.export_terminal_status
         return {
             "ExportJobProperties": {
                 "JobId": "exp-1",
                 "JobStatus": status,
-                "Message": "Synthetic failure" if self.fail_export else "",
+                "Message": "Synthetic export error" if status != "COMPLETED" else "",
             }
         }
 
@@ -201,6 +223,7 @@ def test_run_aws_healthlake_import_export_mocked() -> None:
         data_access_role_arn="arn:aws:iam::123456789012:role/healthlake",
         raw_fhir_bucket="raw-bucket",
         healthlake_export_bucket="export-bucket",
+        kms_key_id="arn:aws:kms:us-east-1:123456789012:key/test-key",
     )
     result = run_aws_healthlake_import_export(
         FIXTURE_FHIR_DIR,
@@ -215,10 +238,56 @@ def test_run_aws_healthlake_import_export_mocked() -> None:
     assert result["s3_prefix"] == "s3://export-bucket/export/aws-run-1/"
     assert ("raw-bucket", "import/aws-run-1/Patient.ndjson") in fake_s3.objects
 
+    # Assert exact AWS HealthLake API request parameters
+    assert fake_hl.start_import_kwargs == {
+        "JobName": "import-aws-run-1",
+        "InputDataConfig": {"S3Uri": "s3://raw-bucket/import/aws-run-1/"},
+        "JobOutputDataConfig": {
+            "S3Configuration": {
+                "S3Uri": "s3://raw-bucket/import-output/aws-run-1/",
+                "KmsKeyId": "arn:aws:kms:us-east-1:123456789012:key/test-key",
+            }
+        },
+        "DatastoreId": "ds-123",
+        "DataAccessRoleArn": "arn:aws:iam::123456789012:role/healthlake",
+    }
+    assert fake_hl.start_export_kwargs == {
+        "JobName": "export-aws-run-1",
+        "OutputDataConfig": {
+            "S3Configuration": {
+                "S3Uri": "s3://export-bucket/export/aws-run-1/",
+                "KmsKeyId": "arn:aws:kms:us-east-1:123456789012:key/test-key",
+            }
+        },
+        "DatastoreId": "ds-123",
+        "DataAccessRoleArn": "arn:aws:iam::123456789012:role/healthlake",
+    }
+    assert fake_hl.describe_import_kwargs == [
+        {"DatastoreId": "ds-123", "JobId": "imp-1"},
+        {"DatastoreId": "ds-123", "JobId": "imp-1"},
+    ]
+    assert fake_hl.describe_export_kwargs == [{"DatastoreId": "ds-123", "JobId": "exp-1"}]
 
-def test_run_aws_healthlake_fails_fast_on_job_error() -> None:
+
+@pytest.mark.parametrize(
+    ("import_status", "export_status", "expected_match"),
+    [
+        ("FAILED", "COMPLETED", "FAILED"),
+        ("COMPLETED_WITH_ERRORS", "COMPLETED", "COMPLETED_WITH_ERRORS"),
+        ("COMPLETED", "FAILED", "FAILED"),
+        ("COMPLETED", "COMPLETED_WITH_ERRORS", "COMPLETED_WITH_ERRORS"),
+    ],
+)
+def test_run_aws_healthlake_fails_fast_on_job_error(
+    import_status: str,
+    export_status: str,
+    expected_match: str,
+) -> None:
     fake_s3 = _FakeS3Client()
-    fake_hl = _FakeHealthLakeClient(fail_export=True)
+    fake_hl = _FakeHealthLakeClient(
+        import_terminal_status=import_status,
+        export_terminal_status=export_status,
+    )
     aws_cfg = AwsHealthLakeConfig(
         region="us-east-1",
         datastore_id="ds-123",
@@ -226,7 +295,7 @@ def test_run_aws_healthlake_fails_fast_on_job_error() -> None:
         raw_fhir_bucket="raw-bucket",
         healthlake_export_bucket="export-bucket",
     )
-    with pytest.raises(RuntimeError, match="FAILED"):
+    with pytest.raises(RuntimeError, match=expected_match):
         run_aws_healthlake_import_export(
             FIXTURE_FHIR_DIR,
             aws_cfg,
@@ -234,4 +303,105 @@ def test_run_aws_healthlake_fails_fast_on_job_error() -> None:
             s3_client=fake_s3,
             healthlake_client=fake_hl,
             poll_interval_seconds=0.0,
+        )
+
+
+def test_sanitize_resource_for_hapi_strips_out_of_scope_refs_and_preserves_clinical_fields() -> (
+    None
+):
+    eob_raw = {
+        "resourceType": "ExplanationOfBenefit",
+        "id": "eob-1",
+        "patient": {"reference": "Patient/pat-001"},
+        "claim": {"reference": "Claim/claim-1"},
+        "careTeam": [{"provider": {"reference": "Practitioner/prac-1"}}],
+        "facility": {"reference": "Location/loc-1"},
+        "provider": {"reference": "Organization/org-1"},
+        "referral": {"reference": "ServiceRequest/sr-1"},
+        "billablePeriod": {"start": "2024-01-01", "end": "2024-12-31"},
+        "contained": [{"resourceType": "Coverage", "id": "cov-1", "payor": [{"display": "BCBS"}]}],
+        "insurance": [{"focal": True, "coverage": {"reference": "#cov-1"}}],
+        "item": [{"sequence": 1, "encounter": [{"reference": "Encounter/enc-1"}]}],
+    }
+    eob_clean = _sanitize_resource_for_hapi(eob_raw)
+    for stripped in ("claim", "careTeam", "facility", "provider", "referral"):
+        assert stripped not in eob_clean
+    assert eob_clean["patient"] == {"reference": "Patient/pat-001"}
+    assert eob_clean["billablePeriod"] == {"start": "2024-01-01", "end": "2024-12-31"}
+    assert eob_clean["contained"] == eob_raw["contained"]
+    assert eob_clean["insurance"] == eob_raw["insurance"]
+    assert eob_clean["item"] == [{"sequence": 1}]
+    # Original dict must not be mutated
+    assert "claim" in eob_raw
+
+    mr_raw = {
+        "resourceType": "MedicationRequest",
+        "id": "mr-1",
+        "subject": {"reference": "Patient/pat-001"},
+        "encounter": {"reference": "Encounter/enc-001"},
+        "medicationReference": {"reference": "Medication/med-001"},
+        "requester": {"reference": "Practitioner/prac-001"},
+        "reasonReference": [{"reference": "Condition/cond-001"}],
+    }
+    mr_clean = _sanitize_resource_for_hapi(mr_raw)
+    assert "requester" not in mr_clean
+    assert "reasonReference" not in mr_clean
+    assert mr_clean["medicationReference"] == {"reference": "Medication/med-001"}
+    assert mr_clean["subject"] == {"reference": "Patient/pat-001"}
+
+
+def test_trigger_hapi_export_error_and_timeout_paths() -> None:
+    # 1. Non-202 kickoff fails fast
+    def kickoff_500(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="Internal Server Error")
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(kickoff_500)) as client,
+        pytest.raises(RuntimeError, match="kickoff failed"),
+    ):
+        trigger_and_download_hapi_export(client, "http://hapi.local/fhir")
+
+    # 2. Missing Content-Location header fails fast
+    def missing_location(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(202)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(missing_location)) as client,
+        pytest.raises(RuntimeError, match="Content-Location"),
+    ):
+        trigger_and_download_hapi_export(client, "http://hapi.local/fhir")
+
+    # 3. Poll returns HTTP 500 fails fast
+    def poll_500(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/fhir/$export":
+            return httpx.Response(
+                202, headers={"Content-Location": "http://hapi.local/fhir/$export-poll-status"}
+            )
+        return httpx.Response(500, text="Poll failed")
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(poll_500)) as client,
+        pytest.raises(RuntimeError, match="poll failed"),
+    ):
+        trigger_and_download_hapi_export(
+            client, "http://hapi.local/fhir", poll_interval_seconds=0.0
+        )
+
+    # 4. Poll stays 202 past timeout raises TimeoutError
+    def always_202(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/fhir/$export":
+            return httpx.Response(
+                202, headers={"Content-Location": "http://hapi.local/fhir/$export-poll-status"}
+            )
+        return httpx.Response(202)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(always_202)) as client,
+        pytest.raises(TimeoutError, match="did not complete"),
+    ):
+        trigger_and_download_hapi_export(
+            client,
+            "http://hapi.local/fhir",
+            poll_interval_seconds=0.01,
+            timeout_seconds=0.02,
         )

@@ -11,11 +11,12 @@ import pyarrow.parquet as pq
 import pytest
 
 from health_it_pipeline import vocab as vocab_mod
-from health_it_pipeline.config import S3Config
+from health_it_pipeline.config import PostgresConfig, S3Config
 from health_it_pipeline.vocab import (
     FIXTURE_ATHENA_DIR,
     build_vocab_parquet_files,
     extract_vocabulary_version,
+    load_vocab_to_postgres,
     resolve_vocab_dir,
     stage_vocab_parquet_to_s3,
 )
@@ -88,8 +89,25 @@ def test_athena_fixture_contains_required_concepts_adversarial_rows_and_valid_fk
     missing = REQUIRED_HARDCODED_CONCEPTS - concept_ids
     assert not missing, f"Fixture CONCEPT.csv missing required OMOP concepts: {sorted(missing)}"
 
-    # Ensure no fabricated custom local concept IDs (>= 2_000_000_000) in Athena fixture
-    assert all(cid < 2_000_000_000 for cid in concept_ids)
+    # Real OHDSI concepts stay < 2_000_000_000; synthetic adversarial test concepts live in
+    # the OHDSI-standard custom local range [2_000_000_000, 2_147_483_647] (32-bit int safe).
+    synthetic_codes = {
+        "CLASS-001",
+        "DEP-STD-001",
+        "DEP-SRC-001",
+        "FANOUT-001",
+        "DUP-CODE-001",
+        "STD-NOMAP-001",
+        "NONSTD-NOMAP-001",
+        "XDOM-001",
+        "OBS-NUM-001",
+    }
+    for c in concepts:
+        cid = int(c["concept_id"])
+        if c["concept_code"] in synthetic_codes:
+            assert 2_000_000_000 <= cid <= 2_147_483_647
+        else:
+            assert cid < 2_000_000_000
 
     # Ensure fixture exercises unescaped double-quotes, Classification, and invalid concepts
     assert any('"' in c["concept_name"] for c in concepts)
@@ -191,7 +209,7 @@ def test_build_vocab_parquet_filters_decoys_and_flushes_multi_batch(tmp_path: Pa
     assert set(rel_tbl.column("relationship_id").to_pylist()) == {"Maps to"}
     # Explicitly verify decoy pairs were excluded
     assert (320128, 1569171) not in actual_pairs  # Mapped from
-    assert (320128, 4000001) not in actual_pairs  # Is a
+    assert (320128, 2000000001) not in actual_pairs  # Is a
     assert (1569171, 201826) not in actual_pairs  # invalid_reason = 'D'
     assert (1567956, 320128) not in actual_pairs  # invalid_reason = 'U'
 
@@ -211,3 +229,95 @@ def test_stage_vocab_parquet_to_s3() -> None:
     assert ("glue-assets", "vocab/concept_relationship/part-00000.parquet") in fake_s3.objects
     meta = json.loads(fake_s3.objects[("glue-assets", "vocab/metadata.json")].decode("utf-8"))
     assert meta["vocabulary_version"] == "v5.0 2025-01-01"
+
+
+def test_load_vocab_to_postgres_missing_required_file_raises(tmp_path: Path) -> None:
+    pg_cfg = PostgresConfig(
+        host="localhost", port=5432, database="omop", user="omop_admin", password="pw"
+    )
+    with pytest.raises(FileNotFoundError, match="Required Athena file missing"):
+        load_vocab_to_postgres(tmp_path, pg_cfg)
+
+
+def test_load_vocab_to_postgres_executes_copy_and_skips_optional_tsvs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    executed_sql: list[str] = []
+    copy_stmts: list[str] = []
+    copied_bytes: list[int] = []
+    committed = False
+
+    class _FakeCopy:
+        def __init__(self) -> None:
+            self.total = 0
+
+        def __enter__(self) -> _FakeCopy:
+            return self
+
+        def __exit__(self, *_args: Any) -> None:
+            copied_bytes.append(self.total)
+
+        def write(self, data: bytes) -> None:
+            self.total += len(data)
+
+    class _FakeCursor:
+        def __enter__(self) -> _FakeCursor:
+            return self
+
+        def __exit__(self, *_args: Any) -> None:
+            return None
+
+        def execute(self, query: Any) -> None:
+            rendered = query.as_string(None) if hasattr(query, "as_string") else str(query)
+            executed_sql.append(rendered)
+
+        def copy(self, stmt: Any) -> _FakeCopy:
+            rendered = stmt.as_string(None) if hasattr(stmt, "as_string") else str(stmt)
+            copy_stmts.append(rendered)
+            return _FakeCopy()
+
+        def fetchone(self) -> tuple[int]:
+            return (42,)
+
+    class _FakeConn:
+        def __enter__(self) -> _FakeConn:
+            return self
+
+        def __exit__(self, *_args: Any) -> None:
+            return None
+
+        def cursor(self) -> _FakeCursor:
+            return _FakeCursor()
+
+        def commit(self) -> None:
+            nonlocal committed
+            committed = True
+
+    monkeypatch.setattr(vocab_mod.psycopg, "connect", lambda **_kwargs: _FakeConn())
+
+    pg_cfg = PostgresConfig(
+        host="localhost", port=5432, database="omop", user="omop_admin", password="pw"
+    )
+    counts = load_vocab_to_postgres(FIXTURE_ATHENA_DIR, pg_cfg)
+
+    assert committed is True
+    # Required 6 tables loaded via COPY; optional 3 absent in fixtures skipped with count 0
+    for req_tbl in (
+        "domain",
+        "vocabulary",
+        "concept_class",
+        "relationship",
+        "concept",
+        "concept_relationship",
+    ):
+        assert counts[req_tbl] == 42
+    for opt_tbl in ("concept_synonym", "concept_ancestor", "drug_strength"):
+        assert counts[opt_tbl] == 0
+
+    assert len(copy_stmts) == 6
+    assert all(
+        "FORMAT csv, DELIMITER E'\\t', QUOTE E'\\b', HEADER true" in stmt for stmt in copy_stmts
+    )
+    assert all(n > 0 for n in copied_bytes)
+    assert any("DROP CONSTRAINT" in q for q in executed_sql)
+    assert any("TRUNCATE TABLE" in q for q in executed_sql)

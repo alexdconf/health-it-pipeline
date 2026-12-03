@@ -42,7 +42,13 @@ concept_id	concept_name	domain_id	vocabulary_id	concept_class_id	standard_concep
 9529	kilogram	Unit	UCUM	Unit	S	kg	19700101	20991231	
 38004456	Internal Medicine	Provider	NUCC	Physician Specialty	S	207R00000X	19700101	20991231	
 38004453	Family Medicine	Provider	NUCC	Physician Specialty	S	207Q00000X	19700101	20991231	
-4000001	Hypertensive disorder classification	Condition	SNOMED	Clinical Finding	C	CLASS-001	19700101	20991231	
-4000002	Deprecated standard concept	Condition	SNOMED	Clinical Finding	S	DEP-STD-001	19700101	20200101	D
-4000003	Deprecated source concept mapped to active	Condition	SNOMED	Clinical Finding		DEP-SRC-001	19700101	20200101	D
-4000004	Compound diabetes with hypertension	Condition	SNOMED	Clinical Finding		FANOUT-001	19700101	20991231	
+2000000001	Hypertensive disorder classification	Condition	SNOMED	Clinical Finding	C	CLASS-001	19700101	20991231	
+2000000002	Deprecated standard concept	Condition	SNOMED	Clinical Finding	S	DEP-STD-001	19700101	20200101	D
+2000000003	Deprecated source concept mapped to active	Condition	SNOMED	Clinical Finding		DEP-SRC-001	19700101	20200101	D
+2000000004	Compound diabetes with hypertension	Condition	SNOMED	Clinical Finding		FANOUT-001	19700101	20991231	
+2000000005	Duplicate code deprecated row	Condition	SNOMED	Clinical Finding		DUP-CODE-001	19700101	20200101	D
+2000000006	Duplicate code active row	Condition	SNOMED	Clinical Finding		DUP-CODE-001	20200102	20991231	
+2000000007	Standard concept without self Maps to	Condition	SNOMED	Clinical Finding	S	STD-NOMAP-001	19700101	20991231	
+2000000008	Non-standard concept without Maps to	Condition	SNOMED	Clinical Finding		NONSTD-NOMAP-001	19700101	20991231	
+2000000009	Observation source code mapped to Measurement	Observation	LOINC	Lab Test		XDOM-001	19700101	20991231	
+2000000010	Pain severity numeric survey	Observation	LOINC	Survey	S	OBS-NUM-001	19700101	20991231	
