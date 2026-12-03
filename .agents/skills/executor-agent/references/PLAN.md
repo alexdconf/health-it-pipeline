@@ -51,7 +51,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | [PLAN_PHASE_1.md](./PLAN_PHASE_1.md) | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk | **Completed** |
 | **Phase 2** | [PLAN_PHASE_2.md](./PLAN_PHASE_2.md) | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR, Glue 5.0 PySpark, PostgreSQL 16 with OMOP CDM v5.4 DDL), and infrastructure validation gates (`validate_infra.sh`) | **Completed** |
-| **Phase 3** | *(Upcoming — `PLAN_PHASE_3.md`)* | HealthLake / HAPI FHIR ingestion & S3 export, PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with Athena vocabularies), and Aurora / PostgreSQL 16 loading | **Outlined Below** |
+| **Phase 3** | [PLAN_PHASE_3.md](./PLAN_PHASE_3.md) | HealthLake / HAPI FHIR ingestion & S3 export, Safe Harbor PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with Athena vocabularies), Aurora / PostgreSQL 16 loading, and Phase 3 Glue/IAM Terraform updates | **Ready for Execution** |
 | **Phase 4** | *(Upcoming — `PLAN_PHASE_4.md`)* | AWS Step Functions + EventBridge orchestration (`iac/` updates) with pre-export FHIR and post-load OMOP validation gates tested locally in LocalStack | **Outlined Below** |
 | **Phase 5** | *(Upcoming — `PLAN_PHASE_5.md`)* | OHDSI DataQualityDashboard (DQD) conformance/plausibility checks and Achilles population characterization | **Outlined Below** |
 | **Phase 6** | *(Upcoming — `PLAN_PHASE_6.md`)* | HIPAA compliance & governance hardening in Terraform (`iac/`): AWS KMS, AWS Lake Formation, and AWS CloudTrail | **Outlined Below** |
@@ -87,7 +87,7 @@ flowchart LR
 
 ## Phase 3 Outline: FHIR Ingestion, PySpark OMOP Mapping & Aurora Loading
 
-> *Detailed tasks will be broken out into `PLAN_PHASE_3.md` once Phase 2 is complete.*
+> *See detailed tasks and exit criteria in [PLAN_PHASE_3.md](./PLAN_PHASE_3.md).*
 
 1. **FHIR R4 Ingestion & Bulk Export (HealthLake / Local HAPI FHIR -> S3)**
    - Ingest Synthea FHIR R4 data into the clinical store (**AWS HealthLake** via `StartFHIRImportJob` in AWS; **HAPI FHIR** container locally).
