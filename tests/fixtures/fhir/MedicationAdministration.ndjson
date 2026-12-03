@@ -1,0 +1,1 @@
+{"resourceType":"MedicationAdministration","id":"ma-001","status":"completed","subject":{"reference":"Patient/pat-002"},"context":{"reference":"Encounter/enc-002"},"effectiveDateTime":"2024-05-03T10:00:00Z","medicationCodeableConcept":{"coding":[{"system":"http://www.nlm.nih.gov/research/umls/rxnorm","code":"314076","display":"lisinopril 10 MG Oral Tablet"}]}}

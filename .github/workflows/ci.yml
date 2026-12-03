@@ -14,13 +14,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  SYNTHEA_VERSION: v4.0.0
+  SYNTHEA_SHA256: ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1
+
 jobs:
   code-validation:
     name: Code, Shell & Synthea Validation
     runs-on: ubuntu-latest
-    env:
-      SYNTHEA_VERSION: v4.0.0
-      SYNTHEA_SHA256: ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -90,6 +91,30 @@ jobs:
 
       - name: Install LocalStack CLI (lstk)
         run: npm install -g @localstack/lstk@1.5.1
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Synthea JAR
+        id: cache_synthea
+        uses: actions/cache@v4
+        with:
+          path: tools/synthea-with-dependencies.jar
+          key: synthea-${{ env.SYNTHEA_VERSION }}-${{ env.SYNTHEA_SHA256 }}
+
+      - name: Download and verify Synthea JAR
+        if: steps.cache_synthea.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p tools
+          curl -fSL -o tools/synthea-with-dependencies.jar \
+            "https://github.com/synthetichealth/synthea/releases/download/${SYNTHEA_VERSION}/synthea-with-dependencies.jar"
+          echo "${SYNTHEA_SHA256}  tools/synthea-with-dependencies.jar" | sha256sum -c -
+
+      - name: Generate small Synthea test cohort (10 patients)
+        run: ./scripts/generate_synthea.sh 10
 
       - name: Start local validation stack
         run: docker compose up -d --wait

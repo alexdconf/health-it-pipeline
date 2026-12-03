@@ -46,7 +46,7 @@ resource "aws_db_subnet_group" "aurora" {
 }
 
 resource "aws_security_group" "glue" {
-  # checkov:skip=CKV2_AWS_5:Deferred to Phase 3 — attached to aws_glue_connection when PySpark ETL is wired to Aurora
+  # checkov:skip=CKV2_AWS_5:Attached cross-module to module.glue[0].aws_glue_connection.aurora_omop; Checkov graph check does not trace conditional count module outputs
   name        = "${var.name_prefix}-glue-sg"
   description = "Security group for AWS Glue ETL ENIs (self-referencing required by AWS Glue)."
   vpc_id      = aws_vpc.this.id

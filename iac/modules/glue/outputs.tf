@@ -12,3 +12,8 @@ output "job_arn" {
   description = "ARN of the FHIR-to-OMOP Glue PySpark ETL job."
   value       = aws_glue_job.fhir_to_omop.arn
 }
+
+output "connection_name" {
+  description = "Name of the private VPC Glue connection to Aurora PostgreSQL."
+  value       = aws_glue_connection.aurora_omop.name
+}

@@ -1,0 +1,1 @@
+{"resourceType":"PractitionerRole","id":"role-001","practitioner":{"identifier":{"system":"http://hl7.org/fhir/sid/us-npi","value":"1234567890"}},"organization":{"identifier":{"system":"https://github.com/synthetichealth/synthea","value":"org-001"}},"specialty":[{"coding":[{"system":"http://nucc.org/provider-taxonomy","code":"207R00000X","display":"Internal Medicine"}]}]}

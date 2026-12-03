@@ -111,6 +111,33 @@ jobs:
         if: inputs.action == 'apply'
         run: terraform -chdir=iac apply -input=false -auto-approve tfplan
 
+      - name: Package and upload AWS Glue ETL assets to S3
+        if: inputs.action == 'apply'
+        run: |
+          GLUE_ASSETS_BUCKET="$(terraform -chdir=iac output -raw glue_assets_bucket_name)"
+          if [[ -z "${GLUE_ASSETS_BUCKET}" ]]; then
+            echo "::error::Terraform output glue_assets_bucket_name is empty."
+            exit 1
+          fi
+
+          # Zip health_it_pipeline package from src/ so Python zipimport resolves `health_it_pipeline.*`
+          rm -f /tmp/health_it_pipeline.zip
+          (cd src && zip -qr /tmp/health_it_pipeline.zip health_it_pipeline -x '*/__pycache__/*' '*.pyc')
+
+          aws s3 cp src/health_it_pipeline/etl/fhir_to_omop.py \
+            "s3://${GLUE_ASSETS_BUCKET}/scripts/fhir_to_omop.py"
+          aws s3 cp /tmp/health_it_pipeline.zip \
+            "s3://${GLUE_ASSETS_BUCKET}/scripts/health_it_pipeline.zip"
+
+          for sql_file in \
+            drop_constraints_for_refresh.sql \
+            omop_cdm_v54_primary_keys.sql \
+            omop_cdm_v54_constraints.sql \
+            omop_cdm_v54_indices.sql; do
+            aws s3 cp "sql/omop_cdm_v54/post_load/${sql_file}" \
+              "s3://${GLUE_ASSETS_BUCKET}/sql/omop_cdm_v54/post_load/${sql_file}"
+          done
+
       - name: Terraform Destroy
         if: inputs.action == 'destroy'
         run: terraform -chdir=iac destroy -input=false -auto-approve

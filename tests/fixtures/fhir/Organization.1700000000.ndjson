@@ -1,0 +1,1 @@
+{"resourceType":"Organization","id":"org-001","identifier":[{"system":"https://github.com/synthetichealth/synthea","value":"org-001"}],"name":"Boston General Hospital","address":[{"line":["100 Hospital Way"],"city":"Boston","state":"MA","postalCode":"02115","country":"US"}]}

@@ -18,7 +18,7 @@ To keep `checkov` fail-closed in Phase 2 without introducing blanket suppression
 | `CKV2_AWS_11` | `aws_vpc.this` (`iac/modules/networking/main.tf`) | **Phase 6** | Enable VPC Flow Logs streaming to encrypted CloudWatch Logs / S3 audit trail. |
 | `CKV_AWS_394` | `data.aws_availability_zones.available` (`iac/modules/networking/main.tf`) | **N/A (Bounded)** | Uses `data.aws_availability_zones` with `slice(..., 0, 2)` so subnet placement stays portable across AWS regions while preventing silent subnet expansion if AWS adds new AZs. |
 | `CKV_AWS_382` | `aws_vpc_security_group_egress_rule.glue_https` (`iac/modules/networking/main.tf`) | **Phase 6** | Glue ENIs currently allow outbound TCP/443 to reach S3 and AWS APIs; in Phase 6, replace broad `0.0.0.0/0` egress with S3 Gateway + Interface VPC Endpoints. |
-| `CKV2_AWS_5` | `aws_security_group.glue` & `aws_security_group.aurora` (`iac/modules/networking/main.tf`) | **Phase 3 / Graph Limitation** | `glue` SG will be attached to `aws_glue_connection` in Phase 3; `aurora` SG is already attached cross-module to `module.aurora[0].aws_rds_cluster.omop` via `vpc_security_group_ids` (Checkov's graph check does not trace conditional `count` module outputs). |
+| `CKV2_AWS_5` | `aws_security_group.glue` & `aws_security_group.aurora` (`iac/modules/networking/main.tf`) | **N/A (Graph Limitation)** | Both SGs are attached cross-module (`glue` -> `module.glue[0].aws_glue_connection.aurora_omop`, `aurora` -> `module.aurora[0].aws_rds_cluster.omop`), but Checkov's graph check does not trace conditional `count` module outputs. |
 | `CKV_AWS_124` | `aws_cloudformation_stack.healthlake_datastore` (`iac/modules/healthlake/main.tf`) | **Phase 6** | Attach an encrypted SNS notification topic for CloudFormation stack lifecycle alerts (and add HealthLake `SseConfiguration` KMS CMK binding). |
 | `CKV_AWS_195` | `aws_glue_job.fhir_to_omop` (`iac/modules/glue/main.tf`) | **Phase 6** | Attach an `aws_glue_security_configuration` enforcing KMS CMK encryption for S3, CloudWatch Logs, and job bookmarks. |
 | `CKV_AWS_327` | `aws_rds_cluster.omop` (`iac/modules/aurora/main.tf`) | **Phase 6** | Bind a dedicated Customer-Managed KMS Key (`kms_key_id`) to Aurora storage encryption. |
@@ -34,9 +34,10 @@ To keep `checkov` fail-closed in Phase 2 without introducing blanket suppression
 
 ## 2. Follow-Up Updates Required in Phase 3, Phase 4 & Phase 6
 
-### Phase 3 (PySpark ETL & Aurora Loading)
-- Add `aws_glue_connection` in `iac/modules/glue/main.tf` linking `aws_glue_job.fhir_to_omop` to the private subnets and `glue_security_group_id`.
-- Add scoped EC2 ENI permissions and `secretsmanager:GetSecretValue` (scoped to Aurora's managed master secret ARN) to `glue_etl_access` in `iac/modules/iam/main.tf`.
+### Phase 3 (PySpark ETL & Aurora Loading) — Completed
+- [x] Added `aws_glue_connection.aurora_omop` (`connection_type = "NETWORK"`) in `iac/modules/glue/main.tf` linking `aws_glue_job.fhir_to_omop` to private subnet `module.networking[0].private_subnet_ids[0]` and `glue_security_group_id`, plus pipeline `default_arguments` (`--s3-input-path`, `--s3-vocab-path`, `--jdbc-url`, `--db-secret-arn`, `--extra-py-files`).
+- [x] Exported `master_user_secret_arn` and `database_name` from `iac/modules/aurora/outputs.tf`.
+- [x] Added scoped EC2 VPC/ENI permissions (with `aws:TagKeys = ["aws-glue-service-resource"]` on `CreateTags`/`DeleteTags`), `glue:GetConnection`, and conditional `secretsmanager:GetSecretValue` (scoped strictly to Aurora's managed master secret ARN) to `glue_etl_access` in `iac/modules/iam/main.tf`.
 
 ### Phase 4 (Orchestration)
 - Add `iac/modules/orchestration/` (AWS Step Functions state machine + EventBridge rule + least-privilege execution role).
