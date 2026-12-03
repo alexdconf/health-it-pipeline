@@ -33,3 +33,9 @@ variable "glue_catalog_database_name" {
   type        = string
   default     = "omop_cdm_v54"
 }
+
+variable "aurora_master_secret_arn" {
+  description = "Optional Secrets Manager ARN for Aurora master credentials (empty when AWS-only resources are disabled)."
+  type        = string
+  default     = ""
+}

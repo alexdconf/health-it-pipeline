@@ -8,6 +8,11 @@ output "private_subnet_ids" {
   value       = aws_subnet.private[*].id
 }
 
+output "private_subnet_availability_zones" {
+  description = "Availability zones corresponding to private_subnet_ids."
+  value       = aws_subnet.private[*].availability_zone
+}
+
 output "db_subnet_group_name" {
   description = "Name of the Aurora DB subnet group."
   value       = aws_db_subnet_group.aurora.name

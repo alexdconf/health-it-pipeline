@@ -86,7 +86,7 @@ echo "--- 2.2 LocalStack Terraform Integration Tests (lstk tf test) ---"
     lstk tf test -verbose
 )
 
-echo "--- 2.3 Container Stack Smoke Tests (pytest -m infra) ---"
-uv run pytest -m infra tests/test_infra_stack.py
+echo "--- 2.3 Container Stack Smoke & Phase 3 E2E Tests (pytest -m infra) ---"
+uv run pytest -m infra tests/test_infra_stack.py tests/test_phase3_e2e.py
 
 echo "=== All Infrastructure Validation Gates Passed ==="

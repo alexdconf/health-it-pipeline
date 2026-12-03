@@ -175,6 +175,87 @@ data "aws_iam_policy_document" "glue_etl_access" {
       "arn:aws:logs:${var.aws_region}:${var.account_id}:log-group:/aws-glue/*:*",
     ]
   }
+
+  statement {
+    sid    = "GlueConnectionLookup"
+    effect = "Allow"
+    actions = [
+      "glue:GetConnection",
+    ]
+    resources = [
+      "arn:aws:glue:${var.aws_region}:${var.account_id}:catalog",
+      "arn:aws:glue:${var.aws_region}:${var.account_id}:connection/${var.name_prefix}-*",
+    ]
+  }
+
+  statement {
+    sid    = "GlueVpcDescribe"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeVpcEndpoints",
+      "ec2:DescribeRouteTables",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSubnets",
+    ]
+    # These EC2 Describe* APIs do not support resource-level ARN scoping in AWS IAM.
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "GlueVpcDescribeAttribute"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeVpcAttribute",
+    ]
+    resources = [
+      "arn:aws:ec2:${var.aws_region}:${var.account_id}:vpc/*",
+    ]
+  }
+
+  statement {
+    sid    = "GlueVpcEniLifecycle"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateNetworkInterface",
+      "ec2:DeleteNetworkInterface",
+    ]
+    resources = [
+      "arn:aws:ec2:${var.aws_region}:${var.account_id}:network-interface/*",
+      "arn:aws:ec2:${var.aws_region}:${var.account_id}:subnet/*",
+      "arn:aws:ec2:${var.aws_region}:${var.account_id}:security-group/*",
+    ]
+  }
+
+  statement {
+    sid    = "GlueVpcEniTagging"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateTags",
+      "ec2:DeleteTags",
+    ]
+    resources = [
+      "arn:aws:ec2:${var.aws_region}:${var.account_id}:network-interface/*",
+      "arn:aws:ec2:${var.aws_region}:${var.account_id}:security-group/*",
+      "arn:aws:ec2:${var.aws_region}:${var.account_id}:instance/*",
+    ]
+
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = ["aws-glue-service-resource"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.aurora_master_secret_arn != "" ? [var.aurora_master_secret_arn] : []
+    content {
+      sid       = "AuroraMasterSecretRead"
+      effect    = "Allow"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [statement.value]
+    }
+  }
 }
 
 resource "aws_iam_policy" "glue_etl_access" {

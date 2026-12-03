@@ -179,7 +179,8 @@ Install uv (macOS/Linux):
 EOF
   exit 1
 fi
-CHECKOV_VERSION="$(uvx --python 3.12 --from "checkov==3.4.11" checkov --version 2>&1 | head -n 1)"
+CHECKOV_RAW="$(uvx --python 3.12 --from "checkov==3.4.11" checkov --version 2>&1)"
+CHECKOV_VERSION="${CHECKOV_RAW%%$'\n'*}"
 echo "OK: checkov ${CHECKOV_VERSION} (uvx, Python 3.12)"
 
 if ! command -v lstk >/dev/null 2>&1; then

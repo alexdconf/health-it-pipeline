@@ -26,6 +26,7 @@ module "iam" {
   healthlake_export_bucket_arn = module.storage.healthlake_export_bucket_arn
   glue_assets_bucket_arn       = module.storage.glue_assets_bucket_arn
   glue_catalog_database_name   = "omop_cdm_v54"
+  aurora_master_secret_arn     = var.enable_aws_only_resources ? module.aurora[0].master_user_secret_arn : ""
 }
 
 module "networking" {
@@ -47,13 +48,20 @@ module "glue" {
   count  = var.enable_aws_only_resources ? 1 : 0
   source = "./modules/glue"
 
-  name_prefix            = local.name_prefix
-  glue_role_arn          = module.iam.glue_etl_role_arn
-  glue_assets_bucket     = module.storage.glue_assets_bucket_name
-  glue_version           = var.glue_version
-  glue_worker_type       = var.glue_worker_type
-  glue_number_of_workers = var.glue_number_of_workers
-  catalog_database_name  = "omop_cdm_v54"
+  name_prefix              = local.name_prefix
+  glue_role_arn            = module.iam.glue_etl_role_arn
+  glue_assets_bucket       = module.storage.glue_assets_bucket_name
+  healthlake_export_bucket = module.storage.healthlake_export_bucket_name
+  glue_version             = var.glue_version
+  glue_worker_type         = var.glue_worker_type
+  glue_number_of_workers   = var.glue_number_of_workers
+  catalog_database_name    = "omop_cdm_v54"
+  private_subnet_id        = module.networking[0].private_subnet_ids[0]
+  subnet_availability_zone = module.networking[0].private_subnet_availability_zones[0]
+  glue_security_group_id   = module.networking[0].glue_security_group_id
+  aurora_cluster_endpoint  = module.aurora[0].cluster_endpoint
+  aurora_database_name     = module.aurora[0].database_name
+  aurora_master_secret_arn = module.aurora[0].master_user_secret_arn
 }
 
 module "aurora" {

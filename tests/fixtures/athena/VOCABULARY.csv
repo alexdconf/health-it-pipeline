@@ -1,0 +1,17 @@
+vocabulary_id	vocabulary_name	vocabulary_reference	vocabulary_version	vocabulary_concept_id
+None	OMOP Standardized Vocabularies	https://athena.ohdsi.org	v5.0 2025-01-01	0
+Gender	OMOP Gender	OMOP generated		0
+Race	Race and Ethnicity Code Set (USBC)	CDC		0
+Ethnicity	OMOP Ethnicity	OMOP generated		0
+Visit	OMOP Visit	OMOP generated		0
+Type Concept	OMOP Type Concept	OMOP generated		0
+CDM	OMOP CDM	OHDSI		0
+SNOMED	Systematic Nomenclature of Medicine - Clinical Terms	SNOMED International	2025-01-01	0
+ICD10CM	International Classification of Diseases, Tenth Revision, Clinical Modification	CDC	FY2025	0
+ICD10	International Classification of Diseases, Tenth Revision	WHO	2019	0
+LOINC	Logical Observation Identifiers Names and Codes	Regenstrief Institute	2.78	0
+RxNorm	RxNorm	NLM	2025-01-01	0
+CVX	CDC Vaccine Administered	CDC	2025-01-01	0
+CDT	Code on Dental Procedures and Nomenclature	ADA	2025	0
+UCUM	Unified Code for Units of Measure	Regenstrief Institute	2.1	0
+NUCC	National Uniform Claim Committee Health Care Provider Taxonomy	NUCC	24.1	0

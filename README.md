@@ -14,13 +14,13 @@ This project is developed incrementally across six planned phases documented und
 - **Master Roadmap**: [PLAN.md](./.agents/skills/executor-agent/references/PLAN.md)
 - **Completed Phase 1 Plan**: [PLAN_PHASE_1.md](./.agents/skills/executor-agent/references/PLAN_PHASE_1.md)
 - **Completed Phase 2 Plan**: [PLAN_PHASE_2.md](./.agents/skills/executor-agent/references/PLAN_PHASE_2.md)
-- **Upcoming Phase 3 Plan**: [PLAN_PHASE_3.md](./.agents/skills/executor-agent/references/PLAN_PHASE_3.md)
+- **Completed Phase 3 Plan**: [PLAN_PHASE_3.md](./.agents/skills/executor-agent/references/PLAN_PHASE_3.md)
 
 | Phase | Status | Focus |
 | :--- | :--- | :--- |
 | **Phase 1** | **Completed** | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk |
 | **Phase 2** | **Completed** | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR R4, Glue 5.0 PySpark, PostgreSQL 16 with OMOP CDM v5.4 DDL), and infrastructure validation gates (`validate_infra.sh`) |
-| **Phase 3** | **Ready for Execution** | HealthLake / HAPI FHIR ingestion & S3 export, Safe Harbor PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with OHDSI Athena vocabularies), Aurora / PostgreSQL 16 loading, and Glue/IAM Terraform updates |
+| **Phase 3** | **Completed** | HealthLake / HAPI FHIR ingestion & S3 export, Safe Harbor PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with OHDSI Athena vocabularies), Aurora / PostgreSQL 16 loading, and Glue/IAM Terraform updates |
 | **Phase 4** | Upcoming | AWS Step Functions + EventBridge orchestration (`iac/` updates) with pre-export FHIR and post-load OMOP validation gates |
 | **Phase 5** | Upcoming | OHDSI DataQualityDashboard (DQD) conformance/plausibility checks and Achilles population characterization |
 | **Phase 6** | Upcoming | HIPAA compliance & governance hardening in Terraform (`iac/`): AWS KMS, AWS Lake Formation, and AWS CloudTrail |
@@ -31,7 +31,7 @@ This project is developed incrementally across six planned phases documented und
 
 ### Prerequisites
 - **Java 17 LTS** (Eclipse Temurin recommended via SDKMAN; see `.sdkmanrc`)
-- **`uv`** and **Python 3.14** (see `.python-version` and `pyproject.toml`)
+- **`uv`** and **Python 3.11** (aligned with AWS Glue 5.0; see `.python-version` and `pyproject.toml`)
 
 ### Reproducing Phase 1 Locally
 
@@ -90,6 +90,34 @@ docker compose down
 - **Workstation Fail-Closed & CI/CD Separation**: `iac/variables.tf` defaults `allowed_account_ids = ["000000000000"]` (LocalStack's fixed account ID) so accidental local runs cannot target a live AWS account. PR/push validation runs offline/locally via [.github/workflows/ci.yml](./.github/workflows/ci.yml), while live AWS `plan`/`apply`/`destroy` runs exclusively via [.github/workflows/deploy-aws.yml](./.github/workflows/deploy-aws.yml) using GitHub OIDC and a CI-injected remote S3 backend.
 - **OMOP CDM v5.4 SQL Bootstrap (`sql/omop_cdm_v54/`)**: Creates `cdm` and `results` schemas and loads vendored OHDSI `CommonDataModel` v5.4.1 PostgreSQL table DDL on container startup, with deferred PKs, FKs, indexes, and `cdm_source` metadata seeding under `sql/omop_cdm_v54/post_load/` for Phase 3/5.
 - **Deferred HIPAA Controls**: Phase 6-deferred Checkov skips (KMS CMKs, Lake Formation, CloudTrail, VPC Flow Logs, Aurora SSL/audit hardening) are explicitly annotated inline and tracked in [notes/004-phase-2-deferred-hipaa-and-infra.md](./notes/004-phase-2-deferred-hipaa-and-infra.md).
+
+---
+
+## Phase 3: FHIR Ingestion, Safe Harbor PySpark ETL & Warehouse Loading
+
+See [docs/ohdsi/athena_vocabularies.md](./docs/ohdsi/athena_vocabularies.md) for the step-by-step OHDSI Athena download and placement guide, and [notes/005-phase-3-etl-decisions.md](./notes/005-phase-3-etl-decisions.md) for Safe Harbor and runtime design decisions.
+
+### Running Phase 3 Locally
+
+```bash
+# 1. Start the local validation stack
+docker compose up -d --wait
+
+# 2. Load OHDSI Athena vocabularies into PostgreSQL 16 + LocalStack S3 Parquet
+#    Use --use-fixtures for the compact checked-in test fixture, or omit to load data/athena/
+./scripts/load_athena_vocab.sh --use-fixtures
+
+# 3. Ingest a bounded Synthea FHIR R4 cohort into HAPI FHIR -> $export -> LocalStack S3
+#    (Add --direct-s3 to upload the full data/synthea/fhir/ cohort directly to LocalStack S3)
+./scripts/run_fhir_export.sh --max-patients 25
+
+# 4. Run the AWS Glue 5.0 Safe Harbor PySpark ETL -> PostgreSQL 16 + post-load PK/FK/index/cdm_source
+./scripts/run_etl_local.sh
+
+# 5. Run all code + Spark unit tests and full infrastructure + E2E gates
+./validate_code.sh
+./validate_infra.sh iac
+```
 
 ---
 

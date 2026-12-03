@@ -1,0 +1,42 @@
+concept_id	concept_name	domain_id	vocabulary_id	concept_class_id	standard_concept	concept_code	valid_start_date	valid_end_date	invalid_reason
+0	No matching concept	Metadata	None	Undefined		No matching concept	19700101	20991231	
+8507	MALE	Gender	Gender	Gender	S	M	19700101	20991231	
+8532	FEMALE	Gender	Gender	Gender	S	F	19700101	20991231	
+8527	White	Race	Race	Race	S	5	19700101	20991231	
+8516	Black or African American	Race	Race	Race	S	3	19700101	20991231	
+8515	Asian	Race	Race	Race	S	2	19700101	20991231	
+8657	American Indian or Alaska Native	Race	Race	Race	S	1	19700101	20991231	
+8557	Native Hawaiian or Other Pacific Islander	Race	Race	Race	S	4	19700101	20991231	
+38003563	Hispanic or Latino	Ethnicity	Ethnicity	Ethnicity	S	Hispanic	19700101	20991231	
+38003564	Not Hispanic or Latino	Ethnicity	Ethnicity	Ethnicity	S	Not Hispanic	19700101	20991231	
+9201	Inpatient Visit	Visit	Visit	Visit	S	IP	19700101	20991231	
+9202	Outpatient Visit	Visit	Visit	Visit	S	OP	19700101	20991231	
+9203	Emergency Room Visit	Visit	Visit	Visit	S	ER	19700101	20991231	
+5083	Telehealth	Visit	Visit	Visit	S	TH	19700101	20991231	
+581476	Home Visit	Visit	Visit	Visit	S	HV	19700101	20991231	
+42898160	Non-hospital institution Visit	Visit	Visit	Visit	S	LTC	19700101	20991231	
+32817	EHR	Type Concept	Type Concept	Type Concept	S	OMOP4976890	19700101	20991231	
+32838	EHR prescription	Type Concept	Type Concept	Type Concept	S	OMOP4976911	19700101	20991231	
+32818	EHR administration record	Type Concept	Type Concept	Type Concept	S	OMOP4976891	19700101	20991231	
+756265	OMOP CDM Version 5.4	Metadata	CDM	CDM		CDM v5.4	20210923	20991231	
+320128	Essential hypertension	Condition	SNOMED	Clinical Finding	S	59621000	19700101	20991231	
+201826	Type 2 diabetes mellitus	Condition	SNOMED	Clinical Finding	S	44054006	19700101	20991231	
+1569171	Essential (primary) hypertension	Condition	ICD10CM	ICD10CM code		I10	20151001	20991231	
+35207668	Essential (primary) hypertension (ICD10)	Condition	ICD10	ICD10 code		I10	20000101	20991231	
+3004249	Systolic blood pressure	Measurement	LOINC	Lab Test	S	8480-6	19700101	20991231	
+3012888	Diastolic blood pressure	Measurement	LOINC	Lab Test	S	8462-4	19700101	20991231	
+3004410	Hemoglobin A1c/Hemoglobin.total in Blood	Measurement	LOINC	Lab Test	S	4548-4	19700101	20991231	
+3025315	Body weight	Measurement	LOINC	Lab Test	S	29463-7	19700101	20991231	
+40766945	Tobacco smoking status	Observation	LOINC	Survey	S	72166-2	19700101	20991231	
+40766929	Never smoker	Observation	SNOMED	Answer	S	266919005	19700101	20991231	
+40162359	lisinopril 10 MG Oral Tablet	Drug	RxNorm	Clinical Drug	S	314076	19700101	20991231	
+19078552	metformin hydrochloride 500 MG Oral Tablet	Drug	RxNorm	Clinical Drug	S	860975	19700101	20991231	
+40213154	influenza, seasonal, injectable, preservative free	Drug	CVX	CVX	S	140	19700101	20991231	
+40481919	Medication reconciliation	Procedure	SNOMED	Procedure	S	430193006	19700101	20991231	
+2000000001	Periodic oral evaluation	Procedure	CDT	CDT	S	D0120	19700101	20991231	
+4188027	Allergy to peanuts	Observation	SNOMED	Clinical Finding	S	91935009	19700101	20991231	
+8876	millimeter mercury column	Unit	UCUM	Unit	S	mm[Hg]	19700101	20991231	
+8554	percent	Unit	UCUM	Unit	S	%	19700101	20991231	
+9529	kilogram	Unit	UCUM	Unit	S	kg	19700101	20991231	
+38004456	Internal Medicine	Provider	NUCC	Physician Specialty	S	207R00000X	19700101	20991231	
+38004453	Family Medicine	Provider	NUCC	Physician Specialty	S	207Q00000X	19700101	20991231	
