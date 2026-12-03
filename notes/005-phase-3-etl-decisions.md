@@ -36,7 +36,11 @@
 
 - **Decision**: `src/health_it_pipeline/etl/loader.py` executes pre-refresh teardown (`drop_constraints_for_refresh.sql`), referential-order JDBC writes, `cdm.cdm_source` seeding, and OHDSI post-load PK/FK/index scripts using Spark's JVM JDBC driver (`org.postgresql.Driver`).
 - **Rationale**: AWS Glue 5.0 ships with `pyspark`, `boto3`, and JDBC drivers, but not `psycopg` or `psql`. Using JVM JDBC directly makes `fhir_to_omop.py` completely self-contained in both AWS Glue 5.0 and the local `aws-glue-libs:5` container.
+- **Glue `--extra-files` SQL Staging**: `iac/modules/glue/main.tf` stages all four post-load SQL scripts via `--extra-files` (`--sql-dir = "."`), and `resolve_sql_script_path()` resolves both the nested local repo layout (`sql/omop_cdm_v54/post_load/`) and flat AWS Glue working directory.
 
-## 6. Bounded Local HAPI FHIR Ingestion + `--direct-s3`
+## 6. Bounded Local HAPI FHIR Ingestion, HealthLake Export Patterns & `--direct-s3`
 
 - **Decision**: `fhir_io.py` supports `--mode local` (deterministic bounded cohort, default 25 patients, ingested via chunked idempotent `PUT` transaction bundles into HAPI FHIR -> `$export` -> LocalStack S3), `--direct-s3` (uploads full `data/synthea/fhir/*.ndjson` directly to the exact same S3 export prefix for local benchmarking), and `--mode aws` (S3 `raw-fhir` -> AWS HealthLake `StartFHIRImportJob` -> `StartFHIRExportJob` -> `healthlake-export`).
+- **S3 / HealthLake Read Compatibility (`common.py`)**: `read_fhir_ndjson()` matches exact, Synthea dotted (`<Type>.*.ndjson`), underscored (`<Type>_*.ndjson`), and AWS HealthLake hyphenated/nested (`<Type>-*.ndjson`, `*/<Type>-*.ndjson`) files while avoiding prefix collisions (`Practitioner` vs. `PractitionerRole`, `Medication` vs. `MedicationRequest`). `normalize_s3_path()` rewrites `s3://` to `s3a://` only when `S3_ENDPOINT_URL` is set (LocalStack), preserving native `s3://` in AWS Glue.
+
+*See [006-phase-3-remediations.md](./006-phase-3-remediations.md) for the full log of Phase 3 critic findings and remediations across all three review passes.*
