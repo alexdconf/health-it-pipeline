@@ -1,3 +1,5 @@
 relationship_id	relationship_name	is_hierarchical	defines_ancestry	reverse_relationship_id	relationship_concept_id
 Maps to	Maps to (OMOP)	0	0	Mapped from	0
 Mapped from	Mapped from (OMOP)	0	0	Maps to	0
+Is a	Is a (OMOP)	1	1	Subsumes	0
+Subsumes	Subsumes (OMOP)	1	0	Is a	0

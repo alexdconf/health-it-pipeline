@@ -1,4 +1,4 @@
-"""Unit tests for OHDSI Athena vocabulary fixture integrity and Parquet/S3 staging."""
+"""Unit tests for OHDSI Athena vocabulary fixture integrity, CLI helpers, and Parquet/S3 staging."""
 
 from __future__ import annotations
 
@@ -8,12 +8,15 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
+import pytest
 
+from health_it_pipeline import vocab as vocab_mod
 from health_it_pipeline.config import S3Config
 from health_it_pipeline.vocab import (
     FIXTURE_ATHENA_DIR,
     build_vocab_parquet_files,
     extract_vocabulary_version,
+    resolve_vocab_dir,
     stage_vocab_parquet_to_s3,
 )
 
@@ -69,7 +72,7 @@ class _FakeS3Client:
         self.objects[(bucket, key)] = Path(filename).read_bytes()
 
 
-def test_athena_fixture_contains_required_concepts_and_valid_fks() -> None:
+def test_athena_fixture_contains_required_concepts_adversarial_rows_and_valid_fks() -> None:
     def _read_tsv(name: str) -> list[dict[str, str]]:
         with (FIXTURE_ATHENA_DIR / name).open("r", encoding="utf-8", newline="") as fh:
             return list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
@@ -85,6 +88,19 @@ def test_athena_fixture_contains_required_concepts_and_valid_fks() -> None:
     missing = REQUIRED_HARDCODED_CONCEPTS - concept_ids
     assert not missing, f"Fixture CONCEPT.csv missing required OMOP concepts: {sorted(missing)}"
 
+    # Ensure no fabricated custom local concept IDs (>= 2_000_000_000) in Athena fixture
+    assert all(cid < 2_000_000_000 for cid in concept_ids)
+
+    # Ensure fixture exercises unescaped double-quotes, Classification, and invalid concepts
+    assert any('"' in c["concept_name"] for c in concepts)
+    assert any(c["standard_concept"] == "C" for c in concepts)
+    assert any(c["invalid_reason"] == "D" for c in concepts)
+
+    # Ensure CONCEPT_RELATIONSHIP.csv contains non-'Maps to' and invalid decoy rows
+    assert any(cr["relationship_id"] != "Maps to" for cr in concept_rels)
+    assert any(cr["invalid_reason"] == "D" for cr in concept_rels)
+    assert any(cr["invalid_reason"] == "U" for cr in concept_rels)
+
     for c in concepts:
         assert c["domain_id"] in domains
         assert c["vocabulary_id"] in vocabs
@@ -96,20 +112,91 @@ def test_athena_fixture_contains_required_concepts_and_valid_fks() -> None:
         assert cr["relationship_id"] in rels
 
 
-def test_extract_vocabulary_version() -> None:
-    version = extract_vocabulary_version(FIXTURE_ATHENA_DIR)
-    assert version == "v5.0 2025-01-01"
+def test_resolve_vocab_dir_modes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert resolve_vocab_dir(None, use_fixtures=True) == FIXTURE_ATHENA_DIR
+    assert resolve_vocab_dir(tmp_path, use_fixtures=False) == tmp_path
+
+    # Default directory absent -> FileNotFoundError
+    missing_default = tmp_path / "missing_athena"
+    monkeypatch.setattr(vocab_mod, "DEFAULT_ATHENA_DIR", missing_default)
+    with pytest.raises(FileNotFoundError, match="OHDSI Athena vocabularies not found"):
+        resolve_vocab_dir(None, use_fixtures=False)
+
+    # Default directory present with CONCEPT.csv -> returned
+    present_default = tmp_path / "present_athena"
+    present_default.mkdir()
+    (present_default / "CONCEPT.csv").write_text("concept_id\n0\n", encoding="utf-8")
+    monkeypatch.setattr(vocab_mod, "DEFAULT_ATHENA_DIR", present_default)
+    assert resolve_vocab_dir(None, use_fixtures=False) == present_default
 
 
-def test_build_and_stage_vocab_parquet(tmp_path: Path) -> None:
-    outputs = build_vocab_parquet_files(FIXTURE_ATHENA_DIR, tmp_path)
+def test_extract_vocabulary_version_and_edge_cases(tmp_path: Path) -> None:
+    assert extract_vocabulary_version(FIXTURE_ATHENA_DIR) == "v5.0 2025-01-01"
+
+    # Missing VOCABULARY.csv raises FileNotFoundError
+    with pytest.raises(FileNotFoundError):
+        extract_vocabulary_version(tmp_path)
+
+    # Missing 'None' row falls back to default string
+    vocab_csv = tmp_path / "VOCABULARY.csv"
+    vocab_csv.write_text(
+        "vocabulary_id\tvocabulary_name\tvocabulary_reference\tvocabulary_version\tvocabulary_concept_id\n"
+        "SNOMED\tSNOMED\tref\t2025\t0\n",
+        encoding="utf-8",
+    )
+    assert extract_vocabulary_version(tmp_path) == "v5.0 (unknown)"
+
+    # Long version is truncated to 20 chars to satisfy cdm.cdm_source.vocabulary_version varchar(20)
+    vocab_csv.write_text(
+        "vocabulary_id\tvocabulary_name\tvocabulary_reference\tvocabulary_version\tvocabulary_concept_id\n"
+        "None\tOMOP\tref\tv5.0 2025-01-01-EXTRA-LONG-SUFFIX\t0\n",
+        encoding="utf-8",
+    )
+    truncated = extract_vocabulary_version(tmp_path)
+    assert len(truncated) == 20
+    assert truncated == "v5.0 2025-01-01-EXTR"
+
+
+def test_build_vocab_parquet_filters_decoys_and_flushes_multi_batch(tmp_path: Path) -> None:
+    # Force multi-batch flushing (batch_size=2) across all rows
+    outputs = build_vocab_parquet_files(FIXTURE_ATHENA_DIR, tmp_path, batch_size=2)
     concept_tbl = pq.read_table(outputs["concept"])
     rel_tbl = pq.read_table(outputs["concept_relationship"])
 
-    assert concept_tbl.num_rows >= len(REQUIRED_HARDCODED_CONCEPTS)
-    assert rel_tbl.num_rows > 0
-    assert set(rel_tbl.column("relationship_id").to_pylist()) == {"Maps to"}
+    with (FIXTURE_ATHENA_DIR / "CONCEPT.csv").open("r", encoding="utf-8", newline="") as fh:
+        expected_concept_rows = list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+    assert concept_tbl.num_rows == len(expected_concept_rows)
+    # Verify unescaped-quote concept_name row (1596977) parsed cleanly into Parquet
+    assert 1596977 in concept_tbl.column("concept_id").to_pylist()
 
+    with (FIXTURE_ATHENA_DIR / "CONCEPT_RELATIONSHIP.csv").open(
+        "r", encoding="utf-8", newline=""
+    ) as fh:
+        all_rel_rows = list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+    expected_active_maps_to = [
+        (int(r["concept_id_1"]), int(r["concept_id_2"]))
+        for r in all_rel_rows
+        if r["relationship_id"] == "Maps to" and not (r.get("invalid_reason") or "").strip()
+    ]
+    actual_pairs = list(
+        zip(
+            rel_tbl.column("concept_id_1").to_pylist(),
+            rel_tbl.column("concept_id_2").to_pylist(),
+            strict=True,
+        )
+    )
+    # Strictly fewer rows than input because Mapped from, Is a, 'D', and 'U' decoys were filtered
+    assert rel_tbl.num_rows < len(all_rel_rows)
+    assert actual_pairs == expected_active_maps_to
+    assert set(rel_tbl.column("relationship_id").to_pylist()) == {"Maps to"}
+    # Explicitly verify decoy pairs were excluded
+    assert (320128, 1569171) not in actual_pairs  # Mapped from
+    assert (320128, 4000001) not in actual_pairs  # Is a
+    assert (1569171, 201826) not in actual_pairs  # invalid_reason = 'D'
+    assert (1567956, 320128) not in actual_pairs  # invalid_reason = 'U'
+
+
+def test_stage_vocab_parquet_to_s3() -> None:
     fake_s3 = _FakeS3Client()
     s3_cfg = S3Config(
         region="us-east-1",

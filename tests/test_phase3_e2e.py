@@ -129,10 +129,13 @@ def test_phase3_end_to_end_pipeline_safe_harbor_and_idempotency() -> None:
 
             cur.execute(
                 "SELECT COUNT(*) FROM pg_constraint "
-                "WHERE connamespace = 'cdm'::regnamespace AND contype = 'f'"
+                "WHERE connamespace = 'cdm'::regnamespace "
+                "AND contype = 'f' AND convalidated = true"
             )
             fk_count = int((cur.fetchone() or (0,))[0])
-            assert fk_count >= 150, f"Expected >= 150 OMOP FK constraints, found {fk_count}"
+            assert fk_count >= 150, (
+                f"Expected >= 150 validated OMOP FK constraints, found {fk_count}"
+            )
 
             # HIPAA Safe Harbor SQL assertions
             cur.execute(
@@ -147,10 +150,13 @@ def test_phase3_end_to_end_pipeline_safe_harbor_and_idempotency() -> None:
             )
             assert int((cur.fetchone() or (0,))[0]) == 0
 
-            # Verify cdm_source metadata
-            cur.execute("SELECT cdm_version, cdm_version_concept_id FROM cdm.cdm_source")
+            # Verify cdm_source metadata including loaded vocabulary_version
+            cur.execute(
+                "SELECT cdm_version, cdm_version_concept_id, vocabulary_version "
+                "FROM cdm.cdm_source"
+            )
             cdm_src = cur.fetchone()
-            assert cdm_src == ("v5.4", 756265)
+            assert cdm_src == ("v5.4", 756265, "v5.0 2025-01-01")
 
     # 4. Idempotency: re-run ETL on the exact same input and verify identical row counts
     subprocess.run(

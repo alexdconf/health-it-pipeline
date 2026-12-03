@@ -23,6 +23,7 @@ concept_id	concept_name	domain_id	vocabulary_id	concept_class_id	standard_concep
 201826	Type 2 diabetes mellitus	Condition	SNOMED	Clinical Finding	S	44054006	19700101	20991231	
 1569171	Essential (primary) hypertension	Condition	ICD10CM	ICD10CM code		I10	20151001	20991231	
 35207668	Essential (primary) hypertension (ICD10)	Condition	ICD10	ICD10 code		I10	20000101	20991231	
+1567956	Type 2 diabetes mellitus without complications	Condition	ICD10CM	ICD10CM code		E11.9	20151001	20991231	
 3004249	Systolic blood pressure	Measurement	LOINC	Lab Test	S	8480-6	19700101	20991231	
 3012888	Diastolic blood pressure	Measurement	LOINC	Lab Test	S	8462-4	19700101	20991231	
 3004410	Hemoglobin A1c/Hemoglobin.total in Blood	Measurement	LOINC	Lab Test	S	4548-4	19700101	20991231	
@@ -31,12 +32,17 @@ concept_id	concept_name	domain_id	vocabulary_id	concept_class_id	standard_concep
 40766929	Never smoker	Observation	SNOMED	Answer	S	266919005	19700101	20991231	
 40162359	lisinopril 10 MG Oral Tablet	Drug	RxNorm	Clinical Drug	S	314076	19700101	20991231	
 19078552	metformin hydrochloride 500 MG Oral Tablet	Drug	RxNorm	Clinical Drug	S	860975	19700101	20991231	
+1596977	Insulin 100 UNT/ML "Regular" Injectable Solution	Drug	RxNorm	Clinical Drug	S	311036	19700101	20991231	
 40213154	influenza, seasonal, injectable, preservative free	Drug	CVX	CVX	S	140	19700101	20991231	
 40481919	Medication reconciliation	Procedure	SNOMED	Procedure	S	430193006	19700101	20991231	
-2000000001	Periodic oral evaluation	Procedure	CDT	CDT	S	D0120	19700101	20991231	
+2110315	Periodic oral evaluation - established patient	Procedure	CDT	CDT	S	D0120	19700101	20991231	
 4188027	Allergy to peanuts	Observation	SNOMED	Clinical Finding	S	91935009	19700101	20991231	
 8876	millimeter mercury column	Unit	UCUM	Unit	S	mm[Hg]	19700101	20991231	
 8554	percent	Unit	UCUM	Unit	S	%	19700101	20991231	
 9529	kilogram	Unit	UCUM	Unit	S	kg	19700101	20991231	
 38004456	Internal Medicine	Provider	NUCC	Physician Specialty	S	207R00000X	19700101	20991231	
 38004453	Family Medicine	Provider	NUCC	Physician Specialty	S	207Q00000X	19700101	20991231	
+4000001	Hypertensive disorder classification	Condition	SNOMED	Clinical Finding	C	CLASS-001	19700101	20991231	
+4000002	Deprecated standard concept	Condition	SNOMED	Clinical Finding	S	DEP-STD-001	19700101	20200101	D
+4000003	Deprecated source concept mapped to active	Condition	SNOMED	Clinical Finding		DEP-SRC-001	19700101	20200101	D
+4000004	Compound diabetes with hypertension	Condition	SNOMED	Clinical Finding		FANOUT-001	19700101	20991231	

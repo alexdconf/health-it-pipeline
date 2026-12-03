@@ -317,12 +317,18 @@ def build_vocab_lookup(
     concept_relationship_df: DataFrame,
 ) -> DataFrame:
     """Build deduplicated (vocabulary_id, concept_code) -> standard concept lookup."""
+    is_active_src = F.col("src_invalid_reason").isNull() | (
+        F.trim(F.col("src_invalid_reason")) == ""
+    )
+    is_active_tgt = F.col("invalid_reason").isNull() | (F.trim(F.col("invalid_reason")) == "")
+
     src = concept_df.select(
         F.col("concept_id").cast("int").alias("source_concept_id"),
         F.col("vocabulary_id").alias("vocabulary_id"),
         F.col("concept_code").alias("concept_code"),
         F.col("standard_concept").alias("src_standard_concept"),
         F.col("domain_id").alias("src_domain_id"),
+        F.col("invalid_reason").alias("src_invalid_reason"),
     )
 
     rel = concept_relationship_df.select(
@@ -330,7 +336,9 @@ def build_vocab_lookup(
         F.col("concept_id_2").cast("int").alias("concept_id_2"),
     )
 
-    tgt = concept_df.filter(F.col("standard_concept") == F.lit("S")).select(
+    tgt = concept_df.filter(
+        (F.col("standard_concept") == F.lit("S")) & is_active_tgt
+    ).select(
         F.col("concept_id").cast("int").alias("target_concept_id"),
         F.col("domain_id").alias("target_domain_id"),
     )
@@ -342,10 +350,11 @@ def build_vocab_lookup(
             F.col("vocabulary_id"),
             F.col("concept_code"),
             F.col("source_concept_id"),
+            is_active_src.alias("_is_active_src"),
             F.coalesce(
                 F.col("target_concept_id"),
                 F.when(
-                    F.col("src_standard_concept") == F.lit("S"),
+                    (F.col("src_standard_concept") == F.lit("S")) & is_active_src,
                     F.col("source_concept_id"),
                 ),
                 F.lit(CONCEPT_NO_MATCH),
@@ -356,8 +365,9 @@ def build_vocab_lookup(
         )
     )
 
-    # Deduplicate deterministically if a source code has multiple 'Maps to' targets
+    # Deduplicate deterministically: prioritize active source concepts, then valid standard targets
     w = Window.partitionBy("vocabulary_id", "concept_code").orderBy(
+        F.when(F.col("_is_active_src"), F.lit(0)).otherwise(F.lit(1)),
         F.when(F.col("standard_concept_id") > 0, F.lit(0)).otherwise(F.lit(1)),
         F.col("standard_concept_id").asc(),
         F.col("source_concept_id").asc(),
@@ -365,7 +375,7 @@ def build_vocab_lookup(
     return (
         mapped.withColumn("_rn", F.row_number().over(w))
         .filter(F.col("_rn") == 1)
-        .drop("_rn")
+        .drop("_rn", "_is_active_src")
     )
 
 

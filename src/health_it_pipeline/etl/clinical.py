@@ -725,9 +725,13 @@ def build_measurements_and_observations(
         source_concept_col_out="_val_src_cid",
     )
 
-    is_measurement = (~F.col("_force_observation")) & (
-        (F.col("_domain_id") == F.lit("Measurement"))
-        | (F.col("_domain_id").isNull() & F.col("_val_num").isNotNull())
+    is_measurement = F.coalesce(
+        (~F.col("_force_observation"))
+        & (
+            F.col("_domain_id").eqNullSafe(F.lit("Measurement"))
+            | (F.col("_domain_id").isNull() & F.col("_val_num").isNotNull())
+        ),
+        F.lit(False),
     )
 
     meas_raw = mapped.filter(is_measurement)
