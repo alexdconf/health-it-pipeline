@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -19,6 +20,7 @@ from health_it_pipeline.etl.common import (
     create_spark_session,
     normalize_s3_path,
     read_fhir_ndjson,
+    truncate_varchar,
     truncate_zip_safe_harbor,
 )
 from health_it_pipeline.etl.fhir_to_omop import transform_fhir_to_omop
@@ -204,8 +206,22 @@ def test_demographics_death_and_care_site_fields(omop_tables: dict[str, DataFram
 def test_surrogate_keys_are_deterministic_positive_32bit_ints(
     spark: SparkSession,
     omop_tables: dict[str, DataFrame],
+    tmp_path: Path,
 ) -> None:
-    second_run = transform_fhir_to_omop(spark, str(FIXTURE_FHIR_DIR), str(FIXTURE_ATHENA_DIR))
+    """Verify (natural_key -> surrogate_id) stability when NDJSON input line order is reversed."""
+    shuffled_dir = tmp_path / "shuffled_fhir"
+    shutil.copytree(FIXTURE_FHIR_DIR, shuffled_dir)
+    for filename in (
+        "Patient.ndjson",
+        "Encounter.ndjson",
+        "Condition.ndjson",
+        "Observation.ndjson",
+    ):
+        path = shuffled_dir / filename
+        lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        path.write_text("\n".join(reversed(lines)) + "\n", encoding="utf-8")
+
+    second_run = transform_fhir_to_omop(spark, str(shuffled_dir), str(FIXTURE_ATHENA_DIR))
 
     for table_name, pk_col in TABLE_PRIMARY_KEYS.items():
         nat_cols = TABLE_NATURAL_KEYS[table_name]
@@ -353,9 +369,11 @@ def test_observation_component_explosion_and_domain_routing(
     assert measurements["8462-4"]["measurement_concept_id"] == 3012888
     assert measurements["8462-4"]["value_as_number"] == 82.0
     assert measurements["4548-4"]["unit_concept_id"] == 8554
-    # Unmapped numeric observation routes to measurement with concept_id = 0
+    # Unmapped numeric observation routes to measurement (concept_id=0, unmapped UCUM unit=0)
     assert measurements["99999-1"]["measurement_concept_id"] == 0
     assert measurements["99999-1"]["value_as_number"] == 42.5
+    assert measurements["99999-1"]["unit_concept_id"] == 0
+    assert measurements["99999-1"]["unit_source_value"] == "mg/dL"
     # Cross-domain 'Maps to': Observation-domain source (2000000009) -> Measurement target (3025315)
     assert measurements["XDOM-001"]["measurement_source_concept_id"] == 2000000009
     assert measurements["XDOM-001"]["measurement_concept_id"] == 3025315
@@ -650,3 +668,56 @@ def test_missing_optional_files_and_zero_event_observation_period_fallback(
     assert len(obs_periods) == 1
     assert obs_periods[0]["observation_period_start_date"] == datetime.date(1992, 8, 20)
     assert obs_periods[0]["observation_period_end_date"] == datetime.date(1992, 8, 20)
+
+
+def test_truncate_varchar_enforces_max_length_and_preserves_nulls(spark: SparkSession) -> None:
+    df = spark.createDataFrame(
+        [
+            ("A" * 80,),
+            ("B" * 50,),
+            ("short",),
+            ("",),
+            (None,),
+        ],
+        schema=T.StructType([T.StructField("raw", T.StringType(), True)]),
+    )
+    results = [
+        r["clipped"]
+        for r in df.select(truncate_varchar(F.col("raw"), 50).alias("clipped")).collect()
+    ]
+    assert results == ["A" * 50, "B" * 50, "short", "", None]
+
+
+def test_output_dataframe_columns_match_postgresql_omop_ddl(
+    omop_tables: dict[str, DataFrame],
+) -> None:
+    """Verify all 15 PySpark output DataFrame schemas match the vendored OMOP CDM v5.4 DDL."""
+    sql_dir = Path(__file__).resolve().parent.parent / "sql" / "omop_cdm_v54"
+    ddl_text = (sql_dir / "01_create_schemas.sql").read_text(encoding="utf-8") + "\n" + (
+        sql_dir / "02_omop_cdm_v54_ddl.sql"
+    ).read_text(encoding="utf-8")
+
+    ddl_columns: dict[str, list[str]] = {}
+    table_re = re.compile(
+        r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_]+\.[a-zA-Z0-9_]+)\s*\((.*?)\)\s*;",
+        re.IGNORECASE | re.DOTALL,
+    )
+    for match in table_re.finditer(ddl_text):
+        table_name = match.group(1).lower()
+        body = match.group(2)
+        cols: list[str] = []
+        for raw_line in body.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("--"):
+                continue
+            col_name = line.split()[0].strip().lower()
+            cols.append(col_name)
+        ddl_columns[table_name] = cols
+
+    for table_name, df in omop_tables.items():
+        assert table_name in ddl_columns, f"Table {table_name} not found in PostgreSQL DDL"
+        assert df.columns == ddl_columns[table_name], (
+            f"Column mismatch for {table_name}:\n"
+            f"  DataFrame: {df.columns}\n"
+            f"  DDL:       {ddl_columns[table_name]}"
+        )

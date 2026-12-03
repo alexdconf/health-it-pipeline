@@ -140,7 +140,7 @@ mkdir -p data/athena
 unzip ~/Downloads/vocabulary_download_v5_*.zip -d data/athena
 ```
 
-5. Confirm the extracted files sit directly under `data/athena/` (`CONCEPT.csv`, `CONCEPT_RELATIONSHIP.csv`, `CONCEPT_ANCESTOR.csv`, `VOCABULARY.csv`, `DOMAIN.csv`, `CONCEPT_CLASS.csv`, `RELATIONSHIP.csv`, `CONCEPT_SYNONYM.csv`, `DRUG_STRENGTH.csv`). Once Phase 3 is implemented, run `./scripts/load_athena_vocab.sh` to load them into PostgreSQL 16 and stage Parquet lookup tables to S3.
+5. Confirm the extracted files sit directly under `data/athena/` (`CONCEPT.csv`, `CONCEPT_RELATIONSHIP.csv`, `CONCEPT_ANCESTOR.csv`, `VOCABULARY.csv`, `DOMAIN.csv`, `CONCEPT_CLASS.csv`, `RELATIONSHIP.csv`, `CONCEPT_SYNONYM.csv`, `DRUG_STRENGTH.csv`), then run `./scripts/load_athena_vocab.sh` (or `./scripts/load_athena_vocab.sh --use-fixtures` for the compact test fixture) to load them into PostgreSQL 16 and stage Parquet lookup tables to S3.
 
 ---
 
@@ -162,7 +162,7 @@ The `notes/` directory serves as an informal engineering journal (almost like a 
 ## Key Directories
 
 - `config/` — Versioned tool configurations (`synthea/synthea.properties`, `whiterabbit/WhiteRabbit.ini`)
-- `scripts/` — Bash runners for Java-based tools (`generate_synthea.sh`, `run_whiterabbit.sh`)
+- `scripts/` — Bash runners for data generation, profiling, vocabulary loading, FHIR export, and local Glue ETL (`generate_synthea.sh`, `run_whiterabbit.sh`, `load_athena_vocab.sh`, `run_fhir_export.sh`, `run_etl_local.sh`)
 - `docs/ohdsi/` — WhiteRabbit scan report, profiling notes, FHIR R4 crosswalk, and Rabbit-in-a-Hat mapping artifacts
 - `src/` — Python & PySpark pipeline code (`health_it_pipeline`)
 - `tests/` — Automated unit, data integrity, and live local stack smoke tests (`pytest`, `@pytest.mark.infra`)

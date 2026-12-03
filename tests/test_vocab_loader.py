@@ -244,21 +244,26 @@ def test_load_vocab_to_postgres_executes_copy_and_skips_optional_tsvs(
 ) -> None:
     executed_sql: list[str] = []
     copy_stmts: list[str] = []
-    copied_bytes: list[int] = []
+    copied_payloads: list[bytes] = []
+    last_copied_rows = 0
     committed = False
 
     class _FakeCopy:
         def __init__(self) -> None:
-            self.total = 0
+            self._buf = bytearray()
 
         def __enter__(self) -> _FakeCopy:
             return self
 
         def __exit__(self, *_args: Any) -> None:
-            copied_bytes.append(self.total)
+            nonlocal last_copied_rows
+            payload = bytes(self._buf)
+            copied_payloads.append(payload)
+            # Count data rows (excluding TSV header line)
+            last_copied_rows = max(0, len(payload.decode("utf-8").splitlines()) - 1)
 
         def write(self, data: bytes) -> None:
-            self.total += len(data)
+            self._buf.extend(data)
 
     class _FakeCursor:
         def __enter__(self) -> _FakeCursor:
@@ -277,7 +282,7 @@ def test_load_vocab_to_postgres_executes_copy_and_skips_optional_tsvs(
             return _FakeCopy()
 
         def fetchone(self) -> tuple[int]:
-            return (42,)
+            return (last_copied_rows,)
 
     class _FakeConn:
         def __enter__(self) -> _FakeConn:
@@ -301,23 +306,35 @@ def test_load_vocab_to_postgres_executes_copy_and_skips_optional_tsvs(
     counts = load_vocab_to_postgres(FIXTURE_ATHENA_DIR, pg_cfg)
 
     assert committed is True
-    # Required 6 tables loaded via COPY; optional 3 absent in fixtures skipped with count 0
-    for req_tbl in (
-        "domain",
-        "vocabulary",
-        "concept_class",
-        "relationship",
-        "concept",
-        "concept_relationship",
+    expected_required = [
+        ("domain", "DOMAIN.csv", 3),
+        ("vocabulary", "VOCABULARY.csv", 5),
+        ("concept_class", "CONCEPT_CLASS.csv", 3),
+        ("relationship", "RELATIONSHIP.csv", 6),
+        ("concept", "CONCEPT.csv", 10),
+        ("concept_relationship", "CONCEPT_RELATIONSHIP.csv", 6),
+    ]
+    assert len(copy_stmts) == len(expected_required)
+    assert len(copied_payloads) == len(expected_required)
+    for (req_tbl, filename, expected_ncols), payload in zip(
+        expected_required, copied_payloads, strict=True
     ):
-        assert counts[req_tbl] == 42
+        lines = payload.decode("utf-8").splitlines()
+        expected_lines = (FIXTURE_ATHENA_DIR / filename).read_text(encoding="utf-8").splitlines()
+        assert counts[req_tbl] == len(expected_lines) - 1
+        assert len(lines[0].split("\t")) == expected_ncols
+        assert all(len(row.split("\t")) == expected_ncols for row in lines[1:])
+
+    # Verify unescaped-quote concept row 1596977 is streamed intact into COPY for cdm.concept
+    concept_payload = copied_payloads[4].decode("utf-8")
+    assert '1596977\tInsulin 100 UNT/ML "Regular" Injectable Solution' in concept_payload
+
     for opt_tbl in ("concept_synonym", "concept_ancestor", "drug_strength"):
         assert counts[opt_tbl] == 0
 
-    assert len(copy_stmts) == 6
     assert all(
         "FORMAT csv, DELIMITER E'\\t', QUOTE E'\\b', HEADER true" in stmt for stmt in copy_stmts
     )
-    assert all(n > 0 for n in copied_bytes)
     assert any("DROP CONSTRAINT" in q for q in executed_sql)
+    assert any("DROP INDEX" in q for q in executed_sql)
     assert any("TRUNCATE TABLE" in q for q in executed_sql)

@@ -128,6 +128,29 @@ def _drop_vocab_dependent_constraints(conn: psycopg.Connection[Any]) -> None:
                         rec.conname
                     );
                 END LOOP;
+
+                FOR rec IN
+                    SELECT schemaname, indexname
+                    FROM pg_indexes
+                    WHERE schemaname = 'cdm'
+                      AND tablename IN (
+                          'domain',
+                          'vocabulary',
+                          'concept_class',
+                          'relationship',
+                          'concept',
+                          'concept_relationship',
+                          'concept_synonym',
+                          'concept_ancestor',
+                          'drug_strength'
+                      )
+                LOOP
+                    EXECUTE format(
+                        'DROP INDEX IF EXISTS %I.%I',
+                        rec.schemaname,
+                        rec.indexname
+                    );
+                END LOOP;
             END
             $$;
             """

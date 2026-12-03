@@ -27,8 +27,10 @@
 
 - **Decision**: Keep multi-GB licensed Athena bundles out of Git (`data/athena/` gitignored), document manual downloads in `docs/ohdsi/athena_vocabularies.md`, and provide a compact checked-in fixture under `tests/fixtures/athena/` for CI and offline/local validation.
 - **Loading & Staging (`src/health_it_pipeline/vocab.py`)**:
-  - Uses PostgreSQL `COPY ... FROM STDIN WITH (FORMAT csv, DELIMITER E'\t', QUOTE E'\b', HEADER true)` to safely handle unescaped quotes in Athena descriptions.
+  - Uses PostgreSQL `COPY ... FROM STDIN WITH (FORMAT csv, DELIMITER E'\t', QUOTE E'\b', HEADER true)` to safely handle unescaped quotes in Athena descriptions, dropping dependent FKs, vocabulary PKs, and vocabulary secondary indexes before reload.
   - Streams `CONCEPT.csv` and active `"Maps to"` rows from `CONCEPT_RELATIONSHIP.csv` into compact Snappy Parquet files via `pyarrow` and uploads them to `s3://<glue-assets-bucket>/vocab/` so PySpark ETL jobs perform fast broadcast joins without re-parsing multi-GB TSVs.
+- **1-to-Many `"Maps to"` Tie-Breaking (`build_vocab_lookup` in `src/health_it_pipeline/etl/common.py`)**:
+  - When a source concept has multiple active `"Maps to"` targets (1-to-many fan-out), `build_vocab_lookup()` deterministically selects the single target with the lowest `standard_concept_id` (preferring active source concepts and valid standard targets first) rather than exploding one FHIR resource into multiple OMOP clinical rows. This keeps 1:1 FHIR-to-OMOP row cardinality and deterministic surrogate keys in Phase 3, and is verified by the `FANOUT-001` test fixture.
 
 ## 5. Pure-JVM JDBC Loading & Post-Load Lifecycle
 

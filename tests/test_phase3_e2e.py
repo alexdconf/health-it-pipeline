@@ -129,11 +129,44 @@ def test_phase3_end_to_end_pipeline_safe_harbor_and_idempotency() -> None:
         assert first_counts["cdm.visit_occurrence"] == first_counts["cdm.visit_detail"]
 
         with conn.cursor() as cur:
-            # Verify Athena fixture loaded cleanly into cdm.concept, including unescaped-quote row
+            # Verify Athena fixture loaded exact row counts into cdm.concept & concept_relationship
+            fixture_dir = REPO_ROOT / "tests" / "fixtures" / "athena"
+            expected_concepts = (
+                len((fixture_dir / "CONCEPT.csv").read_text(encoding="utf-8").splitlines()) - 1
+            )
+            expected_rels = (
+                len(
+                    (fixture_dir / "CONCEPT_RELATIONSHIP.csv")
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                )
+                - 1
+            )
+            cur.execute("SELECT COUNT(*) FROM cdm.concept")
+            assert int((cur.fetchone() or (0,))[0]) == expected_concepts
+            cur.execute("SELECT COUNT(*) FROM cdm.concept_relationship")
+            assert int((cur.fetchone() or (0,))[0]) == expected_rels
+
+            # Verify unescaped-quote row 1596977 loaded intact via PostgreSQL COPY
             cur.execute("SELECT concept_name FROM cdm.concept WHERE concept_id = 1596977")
             quote_row = cur.fetchone()
             assert quote_row is not None
             assert '"Regular"' in str(quote_row[0])
+
+            # Confirm live Glue -> S3 Parquet vocabulary join produced non-zero clinical concepts
+            cur.execute(
+                "SELECT "
+                "COUNT(*) FILTER (WHERE measurement_concept_id > 0), "
+                "COUNT(*) FILTER (WHERE unit_concept_id > 0) "
+                "FROM cdm.measurement"
+            )
+            mapped_meas, mapped_units = cur.fetchone() or (0, 0)
+            assert int(mapped_meas) > 0, (
+                "Expected non-zero mapped measurement_concept_id rows from S3 Parquet vocab join"
+            )
+            assert int(mapped_units) > 0, (
+                "Expected non-zero mapped unit_concept_id rows from S3 Parquet vocab join"
+            )
 
             # Capture key-level crosswalk mapping for idempotency verification
             cur.execute(
@@ -181,7 +214,14 @@ def test_phase3_end_to_end_pipeline_safe_harbor_and_idempotency() -> None:
             cdm_src = cur.fetchone()
             assert cdm_src == ("v5.4", 756265, "v5.0 2025-01-01")
 
-    # 4. Idempotency: re-run ETL on the exact same input and verify identical row counts
+    # 4. Full vocab + ETL reload idempotency after post_load PK/FK/indexes are active
+    subprocess.run(
+        ["./scripts/load_athena_vocab.sh", "--use-fixtures"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        timeout=180,
+    )
     subprocess.run(
         ["./scripts/run_etl_local.sh"],
         cwd=REPO_ROOT,
