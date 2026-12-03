@@ -14,12 +14,13 @@ This project is developed incrementally across six planned phases documented und
 - **Master Roadmap**: [PLAN.md](./.agents/skills/executor-agent/references/PLAN.md)
 - **Completed Phase 1 Plan**: [PLAN_PHASE_1.md](./.agents/skills/executor-agent/references/PLAN_PHASE_1.md)
 - **Completed Phase 2 Plan**: [PLAN_PHASE_2.md](./.agents/skills/executor-agent/references/PLAN_PHASE_2.md)
+- **Upcoming Phase 3 Plan**: [PLAN_PHASE_3.md](./.agents/skills/executor-agent/references/PLAN_PHASE_3.md)
 
 | Phase | Status | Focus |
 | :--- | :--- | :--- |
 | **Phase 1** | **Completed** | Environment preflight (`setup.sh`), Synthea dual export (FHIR R4 Bulk NDJSON + CSV), OHDSI WhiteRabbit profiling, and Rabbit-in-a-Hat OMOP CDM v5.4 mapping + FHIR R4 crosswalk |
 | **Phase 2** | **Completed** | AWS Terraform IaC (`iac/`), LocalStack Community + `docker-compose.yaml` local validation stack (HAPI FHIR R4, Glue 5.0 PySpark, PostgreSQL 16 with OMOP CDM v5.4 DDL), and infrastructure validation gates (`validate_infra.sh`) |
-| **Phase 3** | Upcoming | HealthLake / HAPI FHIR ingestion & S3 export, PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with OHDSI Athena vocabularies), and Aurora / PostgreSQL 16 loading |
+| **Phase 3** | **Ready for Execution** | HealthLake / HAPI FHIR ingestion & S3 export, Safe Harbor PySpark FHIR R4 -> OMOP CDM v5.4 transformation (with OHDSI Athena vocabularies), Aurora / PostgreSQL 16 loading, and Glue/IAM Terraform updates |
 | **Phase 4** | Upcoming | AWS Step Functions + EventBridge orchestration (`iac/` updates) with pre-export FHIR and post-load OMOP validation gates |
 | **Phase 5** | Upcoming | OHDSI DataQualityDashboard (DQD) conformance/plausibility checks and Achilles population characterization |
 | **Phase 6** | Upcoming | HIPAA compliance & governance hardening in Terraform (`iac/`): AWS KMS, AWS Lake Formation, and AWS CloudTrail |
@@ -89,6 +90,29 @@ docker compose down
 - **Workstation Fail-Closed & CI/CD Separation**: `iac/variables.tf` defaults `allowed_account_ids = ["000000000000"]` (LocalStack's fixed account ID) so accidental local runs cannot target a live AWS account. PR/push validation runs offline/locally via [.github/workflows/ci.yml](./.github/workflows/ci.yml), while live AWS `plan`/`apply`/`destroy` runs exclusively via [.github/workflows/deploy-aws.yml](./.github/workflows/deploy-aws.yml) using GitHub OIDC and a CI-injected remote S3 backend.
 - **OMOP CDM v5.4 SQL Bootstrap (`sql/omop_cdm_v54/`)**: Creates `cdm` and `results` schemas and loads vendored OHDSI `CommonDataModel` v5.4.1 PostgreSQL table DDL on container startup, with deferred PKs, FKs, indexes, and `cdm_source` metadata seeding under `sql/omop_cdm_v54/post_load/` for Phase 3/5.
 - **Deferred HIPAA Controls**: Phase 6-deferred Checkov skips (KMS CMKs, Lake Formation, CloudTrail, VPC Flow Logs, Aurora SSL/audit hardening) are explicitly annotated inline and tracked in [notes/004-phase-2-deferred-hipaa-and-infra.md](./notes/004-phase-2-deferred-hipaa-and-infra.md).
+
+---
+
+## OHDSI Athena Vocabularies (Phase 3 Prerequisite)
+
+Mapping FHIR R4 clinical codes to standard OMOP CDM v5.4 `concept_id`s requires the **OHDSI Athena** vocabulary bundle. Because full Athena bundles are 3–6+ GB unzipped and subject to clinical terminology redistribution licenses (SNOMED-CT, LOINC, ICD-10-CM, CDT), `data/athena/` is **gitignored**. Automated unit tests and CI use a compact checked-in fixture under `tests/fixtures/athena/`, while full local runs load from `data/athena/`.
+
+### Downloading & Placing the Athena Bundle
+
+1. Register or sign in for a free account at **https://athena.ohdsi.org/**.
+2. Go to **Download** and select the vocabularies observed in [docs/ohdsi/profiling_notes.md](./docs/ohdsi/profiling_notes.md):
+   - **Keep all default core OMOP vocabularies checked** (`Domain`, `Vocabulary`, `Concept Class`, `Relationship`, `OMOP Extension`, `Type Concept`, `Gender`, `Race`, `Ethnicity`, `Visit`, `UCUM`).
+   - **Select additional clinical vocabularies**: `SNOMED`, `LOINC`, `RxNorm`, `CVX`, `ICD10CM` (and `ICD10`), and `NUCC`.
+   - *(Optional / license-gated)*: `CDT` (dental procedures) and `CPT4` require separate ADA/UMLS license approvals on Athena. If omitted, dental `CDT` procedures gracefully fall back to `procedure_concept_id = 0` with `procedure_source_value` preserved.
+3. Click **Download Vocabularies**, wait for the Athena email notification, and download the `.zip` archive.
+4. Extract the `.zip` directly into `data/athena/` at the repository root:
+
+```bash
+mkdir -p data/athena
+unzip ~/Downloads/vocabulary_download_v5_*.zip -d data/athena
+```
+
+5. Confirm the extracted files sit directly under `data/athena/` (`CONCEPT.csv`, `CONCEPT_RELATIONSHIP.csv`, `CONCEPT_ANCESTOR.csv`, `VOCABULARY.csv`, `DOMAIN.csv`, `CONCEPT_CLASS.csv`, `RELATIONSHIP.csv`, `CONCEPT_SYNONYM.csv`, `DRUG_STRENGTH.csv`). Once Phase 3 is implemented, run `./scripts/load_athena_vocab.sh` to load them into PostgreSQL 16 and stage Parquet lookup tables to S3.
 
 ---
 
